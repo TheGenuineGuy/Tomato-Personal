@@ -17,13 +17,21 @@
 
 package org.nsh07.pomodoro.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.nsh07.pomodoro.sync.CloudSyncManager
+import org.nsh07.pomodoro.sync.CloudSyncUiState
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Tests for [StatDao]: the three ways a row can be written, and the aggregation queries. */
 class StatDaoTest : DatabaseTest() {
@@ -210,5 +218,111 @@ class StatDaoTest : DatabaseTest() {
         val average = assertNotNull(statDao.getLastNDaysAvgStats(7, LocalDate.parse("2026-03-07")).first())
 
         assertEquals(5L, average.focusTimeQ1)
+    }
+
+    @Test
+    fun `getStatsBetween returns inclusive calendar range and excludes older and future dates`(): Unit =
+        runBlocking {
+            val work = insertTopic("Work")
+            val reading = insertTopic("Reading")
+
+            statDao.insertStat(stat("2026-03-01", work.id, 99, 0, 0, 0, 0)) // before window
+            statDao.insertStat(stat("2026-03-10", work.id, 10, 0, 0, 0, 1)) // start boundary
+            statDao.insertStat(stat("2026-03-10", reading.id, 5, 0, 0, 0, 2))
+            statDao.insertStat(stat("2026-03-14", work.id, 20, 0, 0, 0, 3)) // end boundary
+            statDao.insertStat(stat("2026-03-20", work.id, 77, 0, 0, 0, 0)) // future date
+
+            val rows = statDao.getStatsBetween(
+                startDate = LocalDate.parse("2026-03-10"),
+                endDate = LocalDate.parse("2026-03-14")
+            ).first()
+
+            assertContentEquals(
+                listOf(LocalDate.parse("2026-03-14"), LocalDate.parse("2026-03-10")),
+                rows.map { it.date }
+            )
+            assertContentEquals(listOf(20L, 15L), rows.map { it.totalFocusTime() })
+        }
+
+    @Test
+    fun `getAvgStatsBetween excludes both pre-window and future dates`(): Unit = runBlocking {
+        val work = insertTopic("Work")
+        statDao.insertStat(stat("2026-03-01", work.id, 500, 0, 0, 0, 0))
+        statDao.insertStat(stat("2026-03-10", work.id, 14, 0, 0, 0, 7))
+        statDao.insertStat(stat("2026-03-16", work.id, 21, 0, 0, 0, 7))
+        statDao.insertStat(stat("2026-03-25", work.id, 900, 0, 0, 0, 0))
+
+        val avg = assertNotNull(
+            statDao.getAvgStatsBetween(
+                n = 7,
+                startDate = LocalDate.parse("2026-03-10"),
+                endDate = LocalDate.parse("2026-03-16")
+            ).first()
+        )
+        assertEquals(5L, avg.focusTimeQ1)
+        assertEquals(2L, avg.breakTime)
+    }
+
+    @Test
+    fun `repository calendar window returns emptyList on empty range and zero-fills sparse gaps`(): Unit =
+        runBlocking {
+            val work = insertTopic("Work")
+            val repo = AppStatRepository(statDao, Dispatchers.IO)
+            val endDate = LocalDate.parse("2026-03-16")
+
+            // Empty DB -> empty list (preserves empty state)
+            assertTrue(repo.getLastNDaysStatsForEndDate(7, endDate).first().isEmpty())
+            assertTrue(repo.getLastNDaysStatsForEndDate(0, endDate).first().isEmpty())
+            assertNull(repo.getLastNDaysAverageFocusTimesForEndDate(0, endDate).first())
+
+            // Insert stats outside window + 2 sparse days inside [2026-03-10..2026-03-16]
+            statDao.insertStat(stat("2026-03-01", work.id, 100, 0, 0, 0, 0))
+            statDao.insertStat(stat("2026-03-11", work.id, 30, 0, 0, 0, 5))
+            statDao.insertStat(stat("2026-03-15", work.id, 40, 0, 0, 0, 10))
+            statDao.insertStat(stat("2026-03-20", work.id, 200, 0, 0, 0, 0))
+
+            val window = repo.getLastNDaysStatsForEndDate(7, endDate).first()
+            assertEquals(7, window.size)
+            assertContentEquals(
+                listOf(
+                    "2026-03-16",
+                    "2026-03-15",
+                    "2026-03-14",
+                    "2026-03-13",
+                    "2026-03-12",
+                    "2026-03-11",
+                    "2026-03-10"
+                ).map(LocalDate::parse),
+                window.map { it.date }
+            )
+            assertContentEquals(
+                listOf(0L, 40L, 0L, 0L, 0L, 30L, 0L),
+                window.map { it.totalFocusTime() }
+            )
+        }
+
+    @Test
+    fun `deleteAllStats clears rows and notifies cloudSyncManager`(): Unit = runBlocking {
+        var clearedCalls = 0
+        val spySync = object : CloudSyncManager {
+            override val uiState = MutableStateFlow(CloudSyncUiState())
+            override val remotePrefsVersion: Flow<Long> = emptyFlow()
+            override suspend fun signIn(platformContext: Any) = Result.success(Unit)
+            override suspend fun signOut() = Unit
+            override suspend fun syncNow() = Result.success(Unit)
+            override fun notifyLocalStatChanged(date: LocalDate, topicId: Long) = Unit
+            override fun notifyLocalTopicsChanged() = Unit
+            override fun notifyLocalPrefChanged(key: String) = Unit
+            override fun notifyStatsCleared() { clearedCalls++ }
+            override fun notifyLocalDbRestored() = Unit
+        }
+        val repo = AppStatRepository(statDao, Dispatchers.IO, spySync)
+        val work = insertTopic("Work")
+        statDao.insertStat(stat("2026-03-12", work.id, 10, 0, 0, 0, 0))
+
+        repo.deleteAllStats()
+
+        assertTrue(statDao.getAllStatsRaw().isEmpty())
+        assertEquals(1, clearedCalls)
     }
 }

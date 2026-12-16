@@ -27,6 +27,8 @@ import io.github.vinceglb.filekit.path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.nsh07.pomodoro.BuildKonfig
+import org.nsh07.pomodoro.sync.CloudSyncManager
+import org.nsh07.pomodoro.sync.NoOpCloudSyncManager
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -35,7 +37,8 @@ import kotlin.time.Clock
 class AndroidBackupRestoreManager(
     private val database: AppDatabase,
     private val systemDao: SystemDao,
-    private val context: Context
+    private val context: Context,
+    private val cloudSyncManager: CloudSyncManager = NoOpCloudSyncManager
 ) : BackupRestoreManager {
     override suspend fun performBackup(directory: PlatformFile) {
         withContext(Dispatchers.IO) {
@@ -68,20 +71,40 @@ class AndroidBackupRestoreManager(
     override suspend fun performRestore(file: PlatformFile?) {
         if (file == null) return
         withContext(Dispatchers.IO) {
-            database.close()
-
             val dbName = BuildKonfig.DATABASE_NAME
             val dbFile = context.getDatabasePath(dbName)
+            val parentDir = dbFile.parentFile ?: error("Database directory unavailable")
+            if (!parentDir.exists()) parentDir.mkdirs()
 
-            if (!dbFile.parentFile!!.exists()) dbFile.parentFile!!.mkdirs()
-
-            File("${dbFile.path}-wal").delete()
-            File("${dbFile.path}-shm").delete()
-
-            context.contentResolver.openInputStream(file.path.toUri())?.use { input ->
-                FileOutputStream(dbFile).use { output ->
-                    input.copyTo(output)
+            val tempFile = File(parentDir, "$dbName.restore.tmp")
+            try {
+                val inputStream = context.contentResolver.openInputStream(file.path.toUri())
+                    ?: throw IllegalStateException("Unable to open backup file")
+                inputStream.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        input.copyTo(output)
+                    }
                 }
+
+                val sqliteMagic = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+                val header = ByteArray(sqliteMagic.size)
+                val bytesRead = FileInputStream(tempFile).use { it.read(header) }
+                if (bytesRead != sqliteMagic.size || !header.contentEquals(sqliteMagic)) {
+                    throw IllegalArgumentException("Selected file is not a valid SQLite backup database")
+                }
+
+                database.close()
+                File("${dbFile.path}-wal").delete()
+                File("${dbFile.path}-shm").delete()
+                if (dbFile.exists()) dbFile.delete()
+                if (!tempFile.renameTo(dbFile)) {
+                    tempFile.copyTo(dbFile, overwrite = true)
+                    tempFile.delete()
+                }
+
+                cloudSyncManager.notifyLocalDbRestored()
+            } finally {
+                if (tempFile.exists()) tempFile.delete()
             }
         }
     }

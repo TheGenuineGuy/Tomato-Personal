@@ -18,13 +18,23 @@
 package org.nsh07.pomodoro.data
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.nsh07.pomodoro.sync.CloudSyncManager
 import org.nsh07.pomodoro.sync.NoOpCloudSyncManager
 import org.nsh07.pomodoro.utils.androidSdkVersionAtLeast
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * Interface for reading/writing statistics to the app's database. Ideally, writing should be done
@@ -142,17 +152,51 @@ class AppStatRepository(
         cloudSyncManager.notifyLocalStatChanged(date, topicId)
     }
 
-    override fun getTodayStat(): Flow<Stat?> {
-        val currentDate = LocalDate.now()
-        return statDao.getStat(currentDate)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getTodayStat(): Flow<Stat?> =
+        currentDateFlow().flatMapLatest { today ->
+            statDao.getStat(today)
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getLastNDaysStats(n: Int): Flow<List<Stat>> {
+        if (n <= 0) return flowOf(emptyList())
+        return currentDateFlow().flatMapLatest { today ->
+            getLastNDaysStatsForEndDate(n, today)
+        }
     }
 
-    override fun getLastNDaysStats(n: Int): Flow<List<Stat>> =
-        statDao.getLastNDaysStats(n)
+    internal fun getLastNDaysStatsForEndDate(n: Int, endDate: LocalDate): Flow<List<Stat>> {
+        if (n <= 0) return flowOf(emptyList())
+        val startDate = endDate.minusDays(n.toLong() - 1)
+        return statDao.getStatsBetween(startDate, endDate).map { rows ->
+            if (rows.isEmpty()) {
+                emptyList()
+            } else {
+                val byDate = rows.associateBy { it.date }
+                buildList(n) {
+                    var cursor = endDate
+                    while (!cursor.isBefore(startDate)) {
+                        add(byDate[cursor] ?: Stat(cursor, Stat.MERGED_TOPIC_ID, 0, 0, 0, 0, 0))
+                        cursor = cursor.minusDays(1)
+                    }
+                }
+            }
+        }
+    }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun getLastNDaysAverageFocusTimes(n: Int): Flow<StatTime?> {
-        val startDate = LocalDate.now().minusDays(n.toLong() - 1)
-        return statDao.getLastNDaysAvgStats(n, startDate)
+        if (n <= 0) return flowOf(null)
+        return currentDateFlow().flatMapLatest { today ->
+            getLastNDaysAverageFocusTimesForEndDate(n, today)
+        }
+    }
+
+    internal fun getLastNDaysAverageFocusTimesForEndDate(n: Int, endDate: LocalDate): Flow<StatTime?> {
+        if (n <= 0) return flowOf(null)
+        val startDate = endDate.minusDays(n.toLong() - 1)
+        return statDao.getAvgStatsBetween(n, startDate, endDate)
     }
 
     override fun getAllStatsGroupedByDate(): Flow<List<Stat>> =
@@ -163,5 +207,20 @@ class AppStatRepository(
 
     override suspend fun getLastDate(): LocalDate? = statDao.getLastDate()
 
-    override suspend fun deleteAllStats() = statDao.clearAll()
+    override suspend fun deleteAllStats() {
+        statDao.clearAll()
+        cloudSyncManager.notifyStatsCleared()
+    }
+
+    private fun currentDateFlow(): Flow<LocalDate> = flow {
+        while (true) {
+            val today = LocalDate.now()
+            emit(today)
+            val nextMidnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault())
+            val millisUntilCheck = Duration.between(ZonedDateTime.now(), nextMidnight)
+                .toMillis()
+                .coerceIn(1_000L, 60_000L)
+            delay(millisUntilCheck)
+        }
+    }.distinctUntilChanged()
 }

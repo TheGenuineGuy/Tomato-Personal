@@ -9,18 +9,21 @@ rules_version = '2';
 //
 // Collection: users/{userId}/topics
 // Document ID: {topicKey} (string, 1..128 chars)
-// Fields (all required):
-//   - name: string (required, non-empty, <= 100 chars)
-//   - colorArgb: int (required, signed 32-bit ARGB color int)
-//   - shape: string (required, <= 50 chars)
-//   - focusTime: int (required, >= 0)
-//   - shortBreakTime: int (required, >= 0)
-//   - longBreakTime: int (required, >= 0)
-//   - sessionLength: int (required, 1..50)
-//   - autostartNextSession: bool (required)
-//   - dndEnabled: bool (required)
+// Fields:
 //   - updatedAtMs: int (required, >= 0)
 //   - deleted: bool (required)
+//   When deleted == false (all required):
+//     - name: string (required, non-empty, <= 100 chars)
+//     - colorArgb: int (required, signed 32-bit ARGB color int)
+//     - shape: string (required, <= 50 chars)
+//     - focusTime: int (required, >= 0)
+//     - shortBreakTime: int (required, >= 0)
+//     - longBreakTime: int (required, >= 0)
+//     - sessionLength: int (required, 1..50)
+//     - autostartNextSession: bool (required)
+//     - dndEnabled: bool (required)
+//   When deleted == true (tombstone):
+//     - deleted == true and updatedAtMs required; name and other topic fields optional (valid if present)
 //
 // Collection: users/{userId}/stats
 // Document ID: {date} (string, exact YYYY-MM-DD, size == 10, matches ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
@@ -29,8 +32,8 @@ rules_version = '2';
 //   - updatedAtMs: int (required, >= 0)
 //
 // Collection: users/{userId}/prefs
-// Document ID: 'portable' (only 'portable' is permitted)
-// Fields:
+// Document ID: 'portable' or 'syncMeta'
+// 'portable' fields:
 //   - updatedAtMs: int (required, >= 0)
 //   - focus_goal: int (optional)
 //   - color_scheme: int (optional)
@@ -45,6 +48,8 @@ rules_version = '2';
 //   - single_progress_bar: bool (optional)
 //   - secure_aod: bool (optional)
 //   - theme: string (optional, <= 50 chars)
+// 'syncMeta' fields:
+//   - statsClearedAtMs: int (required, >= 0)
 //
 // ===============================================================
 
@@ -105,6 +110,21 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    // Validate optional non-empty string field within max length
+    function isValidOptionalNonEmptyString(data, field, maxLen) {
+      return !(field in data) || isNonEmptyString(data[field], maxLen);
+    }
+
+    // Validate optional non-negative integer field
+    function isValidOptionalNonNegativeInt(data, field) {
+      return !(field in data) || isNonNegativeInt(data[field]);
+    }
+
+    // Validate optional sessionLength field
+    function isValidOptionalSessionLength(data, field) {
+      return !(field in data) || (data[field] is int && data[field] >= 1 && data[field] <= 50);
+    }
+
     // Validate topic document ID length
     function isValidTopicId(topicKey) {
       return topicKey is string && topicKey.size() >= 1 && topicKey.size() <= 128;
@@ -135,22 +155,70 @@ service cloud.firestore {
         'updatedAtMs',
         'deleted'
       ];
+      let tombstoneRequiredFields = ['deleted', 'updatedAtMs'];
       return isValidTopicId(topicKey) &&
-             hasRequiredFields(data, allowedFields) &&
              hasOnlyAllowedFields(data, allowedFields) &&
-             isNonEmptyString(data.name, 100) &&
-             data.colorArgb is int &&
-             isValidString(data.shape, 50) &&
-             isNonNegativeInt(data.focusTime) &&
-             isNonNegativeInt(data.shortBreakTime) &&
-             isNonNegativeInt(data.longBreakTime) &&
-             data.sessionLength is int &&
-             data.sessionLength >= 1 &&
-             data.sessionLength <= 50 &&
-             data.autostartNextSession is bool &&
-             data.dndEnabled is bool &&
              isNonNegativeInt(data.updatedAtMs) &&
-             data.deleted is bool;
+             data.deleted is bool &&
+             (
+               (
+                 data.deleted == false &&
+                 hasRequiredFields(data, allowedFields) &&
+                 isNonEmptyString(data.name, 100) &&
+                 data.colorArgb is int &&
+                 isValidString(data.shape, 50) &&
+                 isNonNegativeInt(data.focusTime) &&
+                 isNonNegativeInt(data.shortBreakTime) &&
+                 isNonNegativeInt(data.longBreakTime) &&
+                 data.sessionLength is int &&
+                 data.sessionLength >= 1 &&
+                 data.sessionLength <= 50 &&
+                 data.autostartNextSession is bool &&
+                 data.dndEnabled is bool
+               ) ||
+               (
+                 data.deleted == true &&
+                 hasRequiredFields(data, tombstoneRequiredFields) &&
+                 isValidOptionalNonEmptyString(data, 'name', 100) &&
+                 isValidOptionalInt(data, 'colorArgb') &&
+                 isValidOptionalString(data, 'shape', 50) &&
+                 isValidOptionalNonNegativeInt(data, 'focusTime') &&
+                 isValidOptionalNonNegativeInt(data, 'shortBreakTime') &&
+                 isValidOptionalNonNegativeInt(data, 'longBreakTime') &&
+                 isValidOptionalSessionLength(data, 'sessionLength') &&
+                 isValidOptionalBool(data, 'autostartNextSession') &&
+                 isValidOptionalBool(data, 'dndEnabled')
+               )
+             );
+    }
+
+    function isValidStatSlice(slice) {
+      let sliceFields = ['q1', 'q2', 'q3', 'q4', 'breakTime'];
+      return slice is map &&
+             hasRequiredFields(slice, sliceFields) &&
+             hasOnlyAllowedFields(slice, sliceFields) &&
+             isNonNegativeInt(slice.q1) &&
+             isNonNegativeInt(slice.q2) &&
+             isNonNegativeInt(slice.q3) &&
+             isNonNegativeInt(slice.q4) &&
+             isNonNegativeInt(slice.breakTime);
+    }
+
+    function isValidDevicesMap(devices) {
+      return devices is map &&
+             devices.size() <= 50 &&
+             (devices.size() < 1 || isValidStatSlice(devices.values()[0])) &&
+             (devices.size() < 2 || isValidStatSlice(devices.values()[1])) &&
+             (devices.size() < 3 || isValidStatSlice(devices.values()[2])) &&
+             (devices.size() < 4 || isValidStatSlice(devices.values()[3]));
+    }
+
+    function isValidTopicStatEntry(entry) {
+      let entryFields = ['devices'];
+      return entry is map &&
+             hasRequiredFields(entry, entryFields) &&
+             hasOnlyAllowedFields(entry, entryFields) &&
+             isValidDevicesMap(entry.devices);
     }
 
     function isValidStat(data, date) {
@@ -160,7 +228,21 @@ service cloud.firestore {
              hasOnlyAllowedFields(data, allowedFields) &&
              data.topics is map &&
              data.topics.size() <= 500 &&
+             (!('default' in data.topics) || isValidTopicStatEntry(data.topics['default'])) &&
+             (data.topics.size() < 1 || isValidTopicStatEntry(data.topics.values()[0])) &&
+             (data.topics.size() < 2 || isValidTopicStatEntry(data.topics.values()[1])) &&
+             (data.topics.size() < 3 || isValidTopicStatEntry(data.topics.values()[2])) &&
+             (data.topics.size() < 4 || isValidTopicStatEntry(data.topics.values()[3])) &&
+             (data.topics.size() < 5 || isValidTopicStatEntry(data.topics.values()[4])) &&
              isNonNegativeInt(data.updatedAtMs);
+    }
+
+    function isValidSyncMeta(data, prefDoc) {
+      let allowedFields = ['statsClearedAtMs'];
+      return prefDoc == 'syncMeta' &&
+             hasRequiredFields(data, allowedFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isNonNegativeInt(data.statsClearedAtMs);
     }
 
     function isValidPortablePrefs(data, prefDoc) {
@@ -217,9 +299,12 @@ service cloud.firestore {
     }
 
     match /users/{userId}/prefs/{prefDoc} {
-      allow read: if isOwner(userId) && prefDoc == 'portable';
-      allow create, update: if isOwner(userId) && isValidPortablePrefs(request.resource.data, prefDoc);
-      allow delete: if isOwner(userId) && prefDoc == 'portable';
+      allow read: if isOwner(userId) && (prefDoc == 'portable' || prefDoc == 'syncMeta');
+      allow create, update: if isOwner(userId) && (
+        isValidPortablePrefs(request.resource.data, prefDoc) ||
+        isValidSyncMeta(request.resource.data, prefDoc)
+      );
+      allow delete: if isOwner(userId) && (prefDoc == 'portable' || prefDoc == 'syncMeta');
     }
 
     // ===============================================================

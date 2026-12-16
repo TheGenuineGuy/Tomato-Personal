@@ -49,6 +49,8 @@ interface CloudSyncManager {
     fun notifyLocalStatChanged(date: LocalDate, topicId: Long)
     fun notifyLocalTopicsChanged()
     fun notifyLocalPrefChanged(key: String)
+    fun notifyStatsCleared()
+    fun notifyLocalDbRestored()
 }
 
 object NoOpCloudSyncManager : CloudSyncManager {
@@ -62,4 +64,6 @@ object NoOpCloudSyncManager : CloudSyncManager {
     override fun notifyLocalStatChanged(date: LocalDate, topicId: Long) = Unit
     override fun notifyLocalTopicsChanged() = Unit
     override fun notifyLocalPrefChanged(key: String) = Unit
+    override fun notifyStatsCleared() = Unit
+    override fun notifyLocalDbRestored() = Unit
 }

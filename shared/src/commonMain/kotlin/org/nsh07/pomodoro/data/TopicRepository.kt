@@ -62,8 +62,12 @@ class AppTopicRepository(
     }
 
     override suspend fun deleteTopic(topic: Topic) = withContext(ioDispatcher) {
+        val deletedDates = topicDao.getStatDates(topic.id)
         topicDao.deleteTopic(topic)
         cloudSyncManager.notifyLocalTopicsChanged()
+        deletedDates.forEach { date ->
+            cloudSyncManager.notifyLocalStatChanged(date, topic.id)
+        }
     }
 
     override suspend fun deleteTopicMergingStats(topic: Topic, targetTopicId: Long) =
@@ -73,6 +77,7 @@ class AppTopicRepository(
             cloudSyncManager.notifyLocalTopicsChanged()
             movedDates.forEach { date ->
                 cloudSyncManager.notifyLocalStatChanged(date, targetTopicId)
+                cloudSyncManager.notifyLocalStatChanged(date, topic.id)
             }
         }
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.painterResource
+import org.nsh07.pomodoro.sync.SyncConstants
 import org.nsh07.pomodoro.ui.theme.TomatoTheme
 import tomato.shared.generated.resources.Res
 import tomato.shared.generated.resources.clear
@@ -67,7 +68,19 @@ fun TopicNameTextField(
     Column(modifier = modifier) {
         BasicTextField(
             value = name,
-            onValueChange = onNameChange,
+            onValueChange = { newValue ->
+                val capped = when {
+                    newValue.length <= SyncConstants.MAX_TOPIC_NAME_LENGTH -> newValue
+                    name.length < SyncConstants.MAX_TOPIC_NAME_LENGTH ->
+                        newValue.take(SyncConstants.MAX_TOPIC_NAME_LENGTH)
+                    newValue.length < name.length ->
+                        newValue.take(SyncConstants.MAX_TOPIC_NAME_LENGTH)
+                    else -> return@BasicTextField
+                }
+                if (capped != name) {
+                    onNameChange(capped)
+                }
+            },
             interactionSource = interactionSource,
             textStyle = typography.bodyLargeEmphasized.copy(color = colorScheme.onSurface),
             singleLine = true,

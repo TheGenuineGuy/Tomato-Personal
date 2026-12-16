@@ -44,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -105,8 +107,12 @@ actual fun CloudSyncSection(onMessage: (String) -> Unit) {
                         scope.launch {
                             val res = syncManager.signIn(activityContext)
                             res.onFailure { err ->
-                                if (err !is GetCredentialCancellationException) {
-                                    onMessage(err.localizedMessage ?: "Sign-in failed")
+                                when (err) {
+                                    is GetCredentialCancellationException -> Unit
+                                    is NoCredentialException -> onMessage(
+                                        "No Google account found on this device. Add a Google account in device settings and try again."
+                                    )
+                                    else -> onMessage(err.localizedMessage ?: "Sign-in failed")
                                 }
                             }
                         }
@@ -153,7 +159,11 @@ actual fun CloudSyncSection(onMessage: (String) -> Unit) {
                             scope.launch {
                                 syncManager.syncNow()
                                     .onSuccess { onMessage(syncedMsg) }
-                                    .onFailure { onMessage(it.localizedMessage ?: "Sync failed") }
+                                    .onFailure {
+                                        if (it !is CancellationException) {
+                                            onMessage(it.localizedMessage ?: "Sync failed")
+                                        }
+                                    }
                             }
                         }
                     },

@@ -162,6 +162,24 @@ interface StatDao {
     @Query(
         """
         SELECT
+            date,
+            -1 as topicId,
+            SUM(focusTimeQ1) as focusTimeQ1,
+            SUM(focusTimeQ2) as focusTimeQ2,
+            SUM(focusTimeQ3) as focusTimeQ3,
+            SUM(focusTimeQ4) as focusTimeQ4,
+            SUM(breakTime) as breakTime
+        FROM stat
+        WHERE date >= :startDate AND date <= :endDate
+        GROUP BY date
+        ORDER BY date DESC
+        """
+    )
+    fun getStatsBetween(startDate: LocalDate, endDate: LocalDate): Flow<List<Stat>>
+
+    @Query(
+        """
+        SELECT
             CAST(COALESCE(SUM(focusTimeQ1), 0) / :n AS INTEGER) AS focusTimeQ1,
             CAST(COALESCE(SUM(focusTimeQ2), 0) / :n AS INTEGER) AS focusTimeQ2,
             CAST(COALESCE(SUM(focusTimeQ3), 0) / :n AS INTEGER) AS focusTimeQ3,
@@ -172,6 +190,20 @@ interface StatDao {
         """
     )
     fun getLastNDaysAvgStats(n: Int, startDate: LocalDate): Flow<StatTime?>
+
+    @Query(
+        """
+        SELECT
+            CAST(COALESCE(SUM(focusTimeQ1), 0) / :n AS INTEGER) AS focusTimeQ1,
+            CAST(COALESCE(SUM(focusTimeQ2), 0) / :n AS INTEGER) AS focusTimeQ2,
+            CAST(COALESCE(SUM(focusTimeQ3), 0) / :n AS INTEGER) AS focusTimeQ3,
+            CAST(COALESCE(SUM(focusTimeQ4), 0) / :n AS INTEGER) AS focusTimeQ4,
+            CAST(COALESCE(SUM(breakTime), 0) / :n AS INTEGER) AS breakTime
+        FROM stat
+        WHERE date >= :startDate AND date <= :endDate
+        """
+    )
+    fun getAvgStatsBetween(n: Int, startDate: LocalDate, endDate: LocalDate): Flow<StatTime?>
 
     @Query("SELECT date FROM stat ORDER BY date DESC LIMIT 1")
     suspend fun getLastDate(): LocalDate?
