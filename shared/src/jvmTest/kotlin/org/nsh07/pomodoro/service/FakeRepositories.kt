@@ -57,6 +57,8 @@ class FakeStatRepository : StatRepository {
 
     override fun getLastNDaysAverageFocusTimes(n: Int): Flow<StatTime?> = flowOf(null)
 
+    override fun getAllStatsGroupedByDate(): Flow<List<Stat>> = flowOf(emptyList())
+
     override fun getAllTimeTotalFocusTime(): Flow<Long?> = flowOf(focusTime)
 
     override suspend fun getLastDate(): LocalDate? = null
