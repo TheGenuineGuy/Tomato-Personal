@@ -1,0 +1,233 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures for the
+// Potato Pomodoro Android app, scoped strictly under users/{userId}:
+//
+// Collection: users/{userId}/topics
+// Document ID: {topicKey} (string, 1..128 chars)
+// Fields (all required):
+//   - name: string (required, non-empty, <= 100 chars)
+//   - colorArgb: int (required, signed 32-bit ARGB color int)
+//   - shape: string (required, <= 50 chars)
+//   - focusTime: int (required, >= 0)
+//   - shortBreakTime: int (required, >= 0)
+//   - longBreakTime: int (required, >= 0)
+//   - sessionLength: int (required, 1..50)
+//   - autostartNextSession: bool (required)
+//   - dndEnabled: bool (required)
+//   - updatedAtMs: int (required, >= 0)
+//   - deleted: bool (required)
+//
+// Collection: users/{userId}/stats
+// Document ID: {date} (string, exact YYYY-MM-DD, size == 10, matches ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+// Fields (all required):
+//   - topics: map (required, <= 500 entries; dynamic topicKey -> { devices: map of deviceId -> { q1, q2, q3, q4, breakTime } })
+//   - updatedAtMs: int (required, >= 0)
+//
+// Collection: users/{userId}/prefs
+// Document ID: 'portable' (only 'portable' is permitted)
+// Fields:
+//   - updatedAtMs: int (required, >= 0)
+//   - focus_goal: int (optional)
+//   - color_scheme: int (optional)
+//   - vibration_on_duration: int (optional)
+//   - vibration_off_duration: int (optional)
+//   - vibration_amplitude: int (optional)
+//   - alarm_enabled: bool (optional)
+//   - vibrate_enabled: bool (optional)
+//   - black_theme: bool (optional)
+//   - aod_enabled: bool (optional)
+//   - media_volume_for_alarm: bool (optional)
+//   - single_progress_bar: bool (optional)
+//   - secure_aod: bool (optional)
+//   - theme: string (optional, <= 50 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the userId path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate document contains only allowlisted fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate non-empty string within max length
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    // Validate string within max length
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Validate non-negative integer
+    function isNonNegativeInt(val) {
+      return val is int && val >= 0;
+    }
+
+    // Validate optional integer field
+    function isValidOptionalInt(data, field) {
+      return !(field in data) || data[field] is int;
+    }
+
+    // Validate optional boolean field
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Validate optional string field within max length
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Validate topic document ID length
+    function isValidTopicId(topicKey) {
+      return topicKey is string && topicKey.size() >= 1 && topicKey.size() <= 128;
+    }
+
+    // Validate YYYY-MM-DD stats document ID format
+    function isValidStatDateId(date) {
+      return date is string &&
+             date.size() == 10 &&
+             date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidTopic(data, topicKey) {
+      let allowedFields = [
+        'name',
+        'colorArgb',
+        'shape',
+        'focusTime',
+        'shortBreakTime',
+        'longBreakTime',
+        'sessionLength',
+        'autostartNextSession',
+        'dndEnabled',
+        'updatedAtMs',
+        'deleted'
+      ];
+      return isValidTopicId(topicKey) &&
+             hasRequiredFields(data, allowedFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isNonEmptyString(data.name, 100) &&
+             data.colorArgb is int &&
+             isValidString(data.shape, 50) &&
+             isNonNegativeInt(data.focusTime) &&
+             isNonNegativeInt(data.shortBreakTime) &&
+             isNonNegativeInt(data.longBreakTime) &&
+             data.sessionLength is int &&
+             data.sessionLength >= 1 &&
+             data.sessionLength <= 50 &&
+             data.autostartNextSession is bool &&
+             data.dndEnabled is bool &&
+             isNonNegativeInt(data.updatedAtMs) &&
+             data.deleted is bool;
+    }
+
+    function isValidStat(data, date) {
+      let allowedFields = ['topics', 'updatedAtMs'];
+      return isValidStatDateId(date) &&
+             hasRequiredFields(data, allowedFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             data.topics is map &&
+             data.topics.size() <= 500 &&
+             isNonNegativeInt(data.updatedAtMs);
+    }
+
+    function isValidPortablePrefs(data, prefDoc) {
+      let requiredFields = ['updatedAtMs'];
+      let allowedFields = [
+        'updatedAtMs',
+        'focus_goal',
+        'color_scheme',
+        'vibration_on_duration',
+        'vibration_off_duration',
+        'vibration_amplitude',
+        'alarm_enabled',
+        'vibrate_enabled',
+        'black_theme',
+        'aod_enabled',
+        'media_volume_for_alarm',
+        'single_progress_bar',
+        'secure_aod',
+        'theme'
+      ];
+      return prefDoc == 'portable' &&
+             hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isNonNegativeInt(data.updatedAtMs) &&
+             isValidOptionalInt(data, 'focus_goal') &&
+             isValidOptionalInt(data, 'color_scheme') &&
+             isValidOptionalInt(data, 'vibration_on_duration') &&
+             isValidOptionalInt(data, 'vibration_off_duration') &&
+             isValidOptionalInt(data, 'vibration_amplitude') &&
+             isValidOptionalBool(data, 'alarm_enabled') &&
+             isValidOptionalBool(data, 'vibrate_enabled') &&
+             isValidOptionalBool(data, 'black_theme') &&
+             isValidOptionalBool(data, 'aod_enabled') &&
+             isValidOptionalBool(data, 'media_volume_for_alarm') &&
+             isValidOptionalBool(data, 'single_progress_bar') &&
+             isValidOptionalBool(data, 'secure_aod') &&
+             isValidOptionalString(data, 'theme', 50);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId}/topics/{topicKey} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidTopic(request.resource.data, topicKey);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/stats/{date} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidStat(request.resource.data, date);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/prefs/{prefDoc} {
+      allow read: if isOwner(userId) && prefDoc == 'portable';
+      allow create, update: if isOwner(userId) && isValidPortablePrefs(request.resource.data, prefDoc);
+      allow delete: if isOwner(userId) && prefDoc == 'portable';
+    }
+
+    // ===============================================================
+    // Default Deny Everything Else
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

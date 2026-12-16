@@ -44,24 +44,26 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
-import org.nsh07.pomodoro.di.AppInfo
-import org.nsh07.pomodoro.di.FlavorUI
+import org.nsh07.pomodoro.BuildKonfig
+import org.nsh07.pomodoro.ui.LocalIsPlus
 import org.nsh07.pomodoro.ui.mergePaddingValues
 import org.nsh07.pomodoro.ui.settingsScreen.components.LicenseBottomSheet
 import org.nsh07.pomodoro.ui.theme.CustomColors.detailPaneTopBarColors
@@ -69,9 +71,10 @@ import org.nsh07.pomodoro.ui.theme.CustomColors.listItemColors
 import org.nsh07.pomodoro.ui.theme.CustomColors.topBarColors
 import org.nsh07.pomodoro.ui.theme.LocalAppFonts
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.PANE_MAX_WIDTH
+import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.cardShape
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.segmentedListItemShapes
-import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.topListItemShape
 import org.nsh07.pomodoro.ui.theme.TomatoTheme
+import org.nsh07.pomodoro.ui.topBarWindowInsets
 import tomato.shared.generated.resources.Res
 import tomato.shared.generated.resources.about
 import tomato.shared.generated.resources.app_name
@@ -79,6 +82,7 @@ import tomato.shared.generated.resources.app_name_plus
 import tomato.shared.generated.resources.arrow_back
 import tomato.shared.generated.resources.back
 import tomato.shared.generated.resources.gavel
+import tomato.shared.generated.resources.github
 import tomato.shared.generated.resources.ic_launcher_monochrome
 import tomato.shared.generated.resources.license
 
@@ -86,15 +90,15 @@ import tomato.shared.generated.resources.license
 @Composable
 fun AboutScreen(
     contentPadding: PaddingValues,
-    isPlus: Boolean,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    flavorUI: FlavorUI = koinInject(),
-    appInfo: AppInfo = koinInject()
+    modifier: Modifier = Modifier
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val isPlus = LocalIsPlus.current
 
-    val widthExpanded = currentWindowAdaptiveInfo()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val uriHandler = LocalUriHandler.current
+
+    val widthExpanded = currentWindowAdaptiveInfoV2()
         .windowSizeClass
         .isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
 
@@ -103,93 +107,106 @@ fun AboutScreen(
     val barColors = if (widthExpanded) detailPaneTopBarColors
     else topBarColors
 
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(barColors.containerColor)
-        ) {
-            Scaffold(
-                topBar = {
-                    LargeFlexibleTopAppBar(
-                        title = {
-                            Text(
-                                stringResource(Res.string.about),
-                                fontFamily = LocalAppFonts.current.topBarTitle
-                            )
-                        },
-                        subtitle = {
-                            Text(stringResource(Res.string.app_name))
-                        },
-                        navigationIcon = {
-                            if (!widthExpanded)
-                                FilledTonalIconButton(
-                                    onClick = onBack,
-                                    shapes = IconButtonDefaults.shapes(),
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = listItemColors.containerColor
-                                    )
-                                ) {
-                                    Icon(
-                                        painterResource(Res.drawable.arrow_back),
-                                        stringResource(Res.string.back)
-                                    )
-                                }
-                        },
-                        colors = barColors,
-                        scrollBehavior = scrollBehavior
-                    )
-                },
-                containerColor = barColors.containerColor,
-                modifier = modifier
-                    .widthIn(max = PANE_MAX_WIDTH)
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
-            ) { innerPadding ->
-                val insets = mergePaddingValues(innerPadding, contentPadding)
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    contentPadding = insets,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    item {
-                        Box(Modifier.background(listItemColors.containerColor, topListItemShape)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(16.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(barColors.containerColor)
+    ) {
+        Scaffold(
+            topBar = {
+                LargeFlexibleTopAppBar(
+                    windowInsets = topBarWindowInsets(),
+                    title = {
+                        Text(
+                            stringResource(Res.string.about),
+                            fontFamily = LocalAppFonts.current.topBarTitle
+                        )
+                    },
+                    subtitle = {
+                        Text(stringResource(Res.string.app_name))
+                    },
+                    navigationIcon = {
+                        if (!widthExpanded)
+                            FilledTonalIconButton(
+                                onClick = onBack,
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = listItemColors.containerColor
+                                )
                             ) {
                                 Icon(
-                                    painterResource(Res.drawable.ic_launcher_monochrome),
-                                    tint = colorScheme.onPrimaryContainer,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .background(
-                                            colorScheme.primaryContainer,
-                                            MaterialShapes.Cookie12Sided.toShape()
-                                        )
+                                    painterResource(Res.drawable.arrow_back),
+                                    stringResource(Res.string.back)
                                 )
-                                Spacer(Modifier.width(16.dp))
-                                Column {
-                                    Text(
-                                        if (!isPlus) stringResource(Res.string.app_name)
-                                        else stringResource(Res.string.app_name_plus),
-                                        color = colorScheme.onSurface,
-                                        style = typography.titleLarge,
-                                        fontFamily = typography.bodyLarge.fontFamily
+                            }
+                    },
+                    colors = barColors,
+                    scrollBehavior = scrollBehavior
+                )
+            },
+            containerColor = barColors.containerColor,
+            modifier = modifier
+                .widthIn(max = PANE_MAX_WIDTH)
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+        ) { innerPadding ->
+            val insets = mergePaddingValues(innerPadding, contentPadding)
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = insets,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+            ) {
+                item {
+                    Box(Modifier.background(listItemColors.containerColor, cardShape)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Icon(
+                                painterResource(Res.drawable.ic_launcher_monochrome),
+                                tint = colorScheme.onPrimaryContainer,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .background(
+                                        colorScheme.primaryContainer,
+                                        MaterialShapes.Cookie12Sided.toShape()
                                     )
-                                    Text(
-                                        text = "${appInfo.versionName} (${appInfo.versionCode})",
-                                        style = typography.labelLarge,
-                                        color = colorScheme.primary
-                                    )
-                                }
-                                Spacer(Modifier.weight(1f))
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Column {
+                                Text(
+                                    if (!isPlus) stringResource(Res.string.app_name)
+                                    else stringResource(Res.string.app_name_plus),
+                                    color = colorScheme.onSurface,
+                                    style = typography.titleLarge,
+                                    fontFamily = typography.bodyLarge.fontFamily
+                                )
+                                Text(
+                                    text = "${BuildKonfig.VERSION_NAME} (${BuildKonfig.VERSION_CODE})",
+                                    style = typography.labelLarge,
+                                    color = colorScheme.primary
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            FilledTonalIconButton(
+                                onClick = {
+                                    uriHandler.openUri("https://github.com/TheGenuineGuy/Tomato-Personal")
+                                },
+                                shapes = IconButtonDefaults.shapes()
+                            ) {
+                                Icon(
+                                    painterResource(Res.drawable.github),
+                                    contentDescription = "GitHub",
+                                    modifier = Modifier.size(24.dp)
+                                )
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(12.dp)) }
+                }
+                item { Spacer(Modifier.height(12.dp)) }
 
                 item {
                     SegmentedListItem(
@@ -215,11 +232,11 @@ fun AboutScreen(
 @Composable
 private fun AboutScreenPreview() {
     TomatoTheme(dynamicColor = false) {
-        AboutScreen(
-            contentPadding = PaddingValues(),
-            isPlus = true,
-            onBack = {}
-        )
+        CompositionLocalProvider(LocalIsPlus provides true) {
+            AboutScreen(
+                contentPadding = PaddingValues(),
+                onBack = {}
+            )
+        }
     }
 }
-

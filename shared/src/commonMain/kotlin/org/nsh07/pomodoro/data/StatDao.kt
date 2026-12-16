@@ -17,58 +17,189 @@
 
 package org.nsh07.pomodoro.data
 
+import androidx.annotation.RequiresApi
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy.Companion.IGNORE
 import androidx.room.OnConflictStrategy.Companion.REPLACE
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
 @Dao
 interface StatDao {
-    @Insert(onConflict = REPLACE)
+    /**
+     * Insert and ignore on conflict
+     */
+    @Insert(onConflict = IGNORE)
     suspend fun insertStat(stat: Stat)
 
-    @Query("UPDATE stat SET focusTimeQ1 = focusTimeQ1 + :focusTime WHERE date = :date")
-    suspend fun addFocusTimeQ1(date: LocalDate, focusTime: Long)
+    /**
+     * Insert and replace on conflict
+     */
+    @Insert(onConflict = REPLACE)
+    suspend fun replaceStat(stat: Stat)
 
-    @Query("UPDATE stat SET focusTimeQ2 = focusTimeQ2 + :focusTime WHERE date = :date")
-    suspend fun addFocusTimeQ2(date: LocalDate, focusTime: Long)
+    /**
+     * Adds the given times to the row for [date] and [topicId], creating it if it does not exist
+     */
+    @RequiresApi(30)
+    @Query(
+        """
+        INSERT INTO stat (date, topicId, focusTimeQ1, focusTimeQ2, focusTimeQ3, focusTimeQ4, breakTime)
+        VALUES (:date, :topicId, :focusTimeQ1, :focusTimeQ2, :focusTimeQ3, :focusTimeQ4, :breakTime)
+        ON CONFLICT(date, topicId) DO UPDATE SET
+            focusTimeQ1 = focusTimeQ1 + :focusTimeQ1,
+            focusTimeQ2 = focusTimeQ2 + :focusTimeQ2,
+            focusTimeQ3 = focusTimeQ3 + :focusTimeQ3,
+            focusTimeQ4 = focusTimeQ4 + :focusTimeQ4,
+            breakTime = breakTime + :breakTime
+        """
+    )
+    suspend fun addStatTimes(
+        date: LocalDate,
+        topicId: Long,
+        focusTimeQ1: Long,
+        focusTimeQ2: Long,
+        focusTimeQ3: Long,
+        focusTimeQ4: Long,
+        breakTime: Long
+    )
 
-    @Query("UPDATE stat SET focusTimeQ3 = focusTimeQ3 + :focusTime WHERE date = :date")
-    suspend fun addFocusTimeQ3(date: LocalDate, focusTime: Long)
+    /**
+     * Adds the given times to the row for [date] and [topicId], creating it if it does not exist.
+     * Fallback for Android versions prior to API 30 (Android 11) which do not support SQLite UPSERT syntax.
+     */
+    @Transaction
+    suspend fun addStatTimesLegacy(
+        date: LocalDate,
+        topicId: Long,
+        focusTimeQ1: Long,
+        focusTimeQ2: Long,
+        focusTimeQ3: Long,
+        focusTimeQ4: Long,
+        breakTime: Long
+    ) {
+        insertDefaultStatTimes(date, topicId)
+        updateStatTimes(
+            date,
+            topicId,
+            focusTimeQ1,
+            focusTimeQ2,
+            focusTimeQ3,
+            focusTimeQ4,
+            breakTime
+        )
+    }
 
-    @Query("UPDATE stat SET focusTimeQ4 = focusTimeQ4 + :focusTime WHERE date = :date")
-    suspend fun addFocusTimeQ4(date: LocalDate, focusTime: Long)
+    @Query(
+        """
+        INSERT OR IGNORE INTO stat (date, topicId, focusTimeQ1, focusTimeQ2, focusTimeQ3, focusTimeQ4, breakTime)
+        VALUES (:date, :topicId, 0, 0, 0, 0, 0)
+        """
+    )
+    suspend fun insertDefaultStatTimes(date: LocalDate, topicId: Long)
 
-    @Query("UPDATE stat SET breakTime = breakTime + :breakTime WHERE date = :date")
-    suspend fun addBreakTime(date: LocalDate, breakTime: Long)
+    @Query(
+        """
+        UPDATE stat SET
+            focusTimeQ1 = focusTimeQ1 + :focusTimeQ1,
+            focusTimeQ2 = focusTimeQ2 + :focusTimeQ2,
+            focusTimeQ3 = focusTimeQ3 + :focusTimeQ3,
+            focusTimeQ4 = focusTimeQ4 + :focusTimeQ4,
+            breakTime = breakTime + :breakTime
+        WHERE date = :date AND topicId = :topicId
+        """
+    )
+    suspend fun updateStatTimes(
+        date: LocalDate,
+        topicId: Long,
+        focusTimeQ1: Long,
+        focusTimeQ2: Long,
+        focusTimeQ3: Long,
+        focusTimeQ4: Long,
+        breakTime: Long
+    )
 
-    @Query("SELECT * FROM stat WHERE date = :date")
+    @Query(
+        """
+        SELECT
+            date,
+            -1 as topicId,
+            SUM(focusTimeQ1) as focusTimeQ1,
+            SUM(focusTimeQ2) as focusTimeQ2,
+            SUM(focusTimeQ3) as focusTimeQ3,
+            SUM(focusTimeQ4) as focusTimeQ4,
+            SUM(breakTime) as breakTime
+        FROM stat WHERE date = :date
+        GROUP BY date
+        """
+    )
     fun getStat(date: LocalDate): Flow<Stat?>
 
-    @Query("SELECT * FROM stat ORDER BY date DESC LIMIT :n")
+    @Query("SELECT * FROM stat WHERE date = :date")
+    fun getStatsByDate(date: LocalDate): Flow<List<Stat>>
+
+    @Query(
+        """
+        SELECT
+            date,
+            -1 as topicId,
+            SUM(focusTimeQ1) as focusTimeQ1,
+            SUM(focusTimeQ2) as focusTimeQ2,
+            SUM(focusTimeQ3) as focusTimeQ3,
+            SUM(focusTimeQ4) as focusTimeQ4,
+            SUM(breakTime) as breakTime
+        FROM stat
+        GROUP BY date
+        ORDER BY date DESC
+        LIMIT :n
+        """
+    )
     fun getLastNDaysStats(n: Int): Flow<List<Stat>>
 
     @Query(
-        "SELECT " +
-                "    CAST(COALESCE(SUM(focusTimeQ1), 0) / :n AS INTEGER) AS focusTimeQ1," +
-                "    CAST(COALESCE(SUM(focusTimeQ2), 0) / :n AS INTEGER) AS focusTimeQ2," +
-                "    CAST(COALESCE(SUM(focusTimeQ3), 0) / :n AS INTEGER) AS focusTimeQ3," +
-                "    CAST(COALESCE(SUM(focusTimeQ4), 0) / :n AS INTEGER) AS focusTimeQ4," +
-                "    CAST(COALESCE(SUM(breakTime), 0) / :n AS INTEGER) AS breakTime " +
-                "FROM stat " +
-                "WHERE date >= :startDate"
+        """
+        SELECT
+            CAST(COALESCE(SUM(focusTimeQ1), 0) / :n AS INTEGER) AS focusTimeQ1,
+            CAST(COALESCE(SUM(focusTimeQ2), 0) / :n AS INTEGER) AS focusTimeQ2,
+            CAST(COALESCE(SUM(focusTimeQ3), 0) / :n AS INTEGER) AS focusTimeQ3,
+            CAST(COALESCE(SUM(focusTimeQ4), 0) / :n AS INTEGER) AS focusTimeQ4,
+            CAST(COALESCE(SUM(breakTime), 0) / :n AS INTEGER) AS breakTime
+        FROM stat
+        WHERE date >= :startDate
+        """
     )
     fun getLastNDaysAvgStats(n: Int, startDate: LocalDate): Flow<StatTime?>
-
-    @Query("SELECT EXISTS (SELECT * FROM stat WHERE date = :date)")
-    suspend fun statExists(date: LocalDate): Boolean
 
     @Query("SELECT date FROM stat ORDER BY date DESC LIMIT 1")
     suspend fun getLastDate(): LocalDate?
 
-    @Query("SELECT SUM(focusTimeQ1 + focusTimeQ2 + focusTimeQ3 + focusTimeQ4) FROM STAT")
+    @Query("SELECT * FROM stat ORDER BY date ASC")
+    suspend fun getAllStatsRaw(): List<Stat>
+
+    @Query("SELECT * FROM stat WHERE date = :date AND topicId = :topicId")
+    suspend fun getStatForTopic(date: LocalDate, topicId: Long): Stat?
+
+    @Query(
+        """
+        SELECT
+            date,
+            -1 as topicId,
+            SUM(focusTimeQ1) as focusTimeQ1,
+            SUM(focusTimeQ2) as focusTimeQ2,
+            SUM(focusTimeQ3) as focusTimeQ3,
+            SUM(focusTimeQ4) as focusTimeQ4,
+            SUM(breakTime) as breakTime
+        FROM stat
+        GROUP BY date
+        ORDER BY date ASC
+        """
+    )
+    fun getAllStatsGroupedByDate(): Flow<List<Stat>>
+
+    @Query("SELECT SUM(focusTimeQ1 + focusTimeQ2 + focusTimeQ3 + focusTimeQ4) FROM stat")
     fun getAllTimeTotalFocusTime(): Flow<Long?>
 
     @Query("DELETE FROM stat")

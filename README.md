@@ -1,24 +1,11 @@
-# Potato 🥔
+# Potato
 
-A minimalist Pomodoro timer, tweaked, rebranded, and perfected for my own personal workflow. 
+A minimalist Pomodoro timer based on [Tomato v2.0.1](https://github.com/nsh07/Tomato), customized for personal Android use (`org.nsh07.pomodoro.personal`).
 
-This is a custom fork of the beautiful [Tomato app by nsh07](https://github.com/nsh07/Tomato).
+### What's different in this build?
 
----
-
-### 🚀 What's different in this build?
-
-- **Rebranded**: Fresh new name and a custom high-quality launcher icon!
-- **Automatic Google Drive Backups**: Integrated direct **Google Drive API (v3)** syncing. The app securely and silently backs up the SQLite database to the private Google Drive AppData folder every 24 hours via `WorkManager`. This completely bypasses restrictive OEM/system backup limits (like those on Oppo/ColorOS).
-- **Fully Unlocked**: All premium features are permanently unlocked out of the box.
-- **Accurate Statistics**: Rewrote the average focus time calculation to correctly measure averages across the entire calendar window (not just active days), giving honest stats.
-- **Zero Distractions**: Stripped out all the donation links, author pages, Discord banners, translation widgets, and paywall overlays. Just me and the timer.
-- **Side-by-Side Install**: Uses a custom Application ID (`org.nsh07.pomodoro.personal`) so it can be installed alongside the original app without conflicts.
-
-### 🛠️ Building
-
-This project is configured with GitHub Actions. 
-Pushing to the `main` branch will automatically run the CI pipeline, decode the secure release keystore, and build an optimized Release APK!
-
----
-*(Original app structure and UI credits to nsh07. Material 3 Expressive base.)*
+- **Tomato v2.0.1 Core**: Includes Topics/presets, background force-close timer & alarm persistence, looping alarms, haptic feedback, and the fixed monotonic elapsed-time stat recording (`#278` / `#299`).
+- **Firebase Live Cloud Sync**: Uses **Firebase Auth (Credential Manager Google Sign-In)** and **Cloud Firestore** (offline-capable) to sync Stats, Topics, and portable Settings across reinstalls and devices—without `WorkManager` `.db` dumps or app restarts.
+- **All-Time Multi-Year Graphs**: Interactive **Lifetime** stats view with **Monthly**, **Yearly**, and **By Year** (daily chart + heatmap) views built to stay readable across 5+ years.
+- **Calendar-Window Averages**: Daily averages divide across the full calendar window (`n` days) rather than active days only.
+- **Clean Personal Build**: Potato branding & adaptive launcher icon, unlocked features out of the box, Play/RevenueCat & desktop packaging stripped, and donation/promo links removed.

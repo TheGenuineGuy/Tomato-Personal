@@ -47,7 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -106,6 +106,9 @@ fun SharedTransitionScope.StatsMainScreen(
     lastMonthSummaryChartXLabelKey: ExtraStore.Key<List<String>>,
     lastYearSummaryChartModelProducer: CartesianChartModelProducer,
     lastYearSummaryChartXLabelKey: ExtraStore.Key<List<String>>,
+    allTimeSummaryChartModelProducer: CartesianChartModelProducer,
+    allTimeSummaryChartXLabelKey: ExtraStore.Key<List<String>>,
+    hasAllTimeStats: Boolean,
     todayStat: Stat?,
     allTimeTotalFocus: Long?,
     lastWeekAverageFocusTimes: List<Long>,
@@ -124,7 +127,7 @@ fun SharedTransitionScope.StatsMainScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val topBarTitleFont = LocalAppFonts.current.topBarTitle
 
-    val widthExpanded = currentWindowAdaptiveInfo()
+    val widthExpanded = currentWindowAdaptiveInfoV2()
         .windowSizeClass
         .isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
 
@@ -576,18 +579,55 @@ fun SharedTransitionScope.StatsMainScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (!widthExpanded) {
+                                Modifier.sharedBoundsReveal(
+                                    sharedTransitionScope = this@StatsMainScreen,
+                                    sharedContentState = this@StatsMainScreen.rememberSharedContentState(
+                                        "all time card"
+                                    ),
+                                    animatedVisibilityScope = LocalNavAnimatedContentScope.current,
+                                    clipShape = cardShape
+                                )
+                            } else Modifier
+                        )
                         .clip(cardShape)
                         .background(listItemColors.containerColor)
-                        .padding(20.dp)
+                        .clickable { onNavigate(Screen.Stats.AllTime) }
+                        .padding(start = 20.dp, top = 20.dp, bottom = 20.dp)
                 ) {
-                    Text(
-                        stringResource(Res.string.lifetime),
-                        style = typography.headlineSmall,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(Res.string.lifetime),
+                            style = typography.titleLarge,
+                            fontFamily = topBarTitleFont,
+                            modifier = if (!widthExpanded) {
+                                Modifier.sharedElement(
+                                    sharedContentState = this@StatsMainScreen
+                                        .rememberSharedContentState("all time heading"),
+                                    animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                                )
+                            } else Modifier
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Icon(
+                            painter = painterResource(Res.drawable.query_stats),
+                            contentDescription = null,
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 20.dp)
+                        )
+                    }
 
                     Row(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = if (!widthExpanded) {
+                            Modifier.sharedElement(
+                                sharedContentState = this@StatsMainScreen
+                                    .rememberSharedContentState("all time total focus timer"),
+                                animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                            )
+                        } else Modifier
                     ) {
                         Text(
                             remember(allTimeTotalFocus) {
@@ -602,6 +642,32 @@ fun SharedTransitionScope.StatsMainScreen(
                             stringResource(Res.string.total),
                             style = typography.titleSmall,
                             modifier = Modifier.padding(bottom = 5.2.dp)
+                        )
+                    }
+
+                    if (hasAllTimeStats && chartsVisible) {
+                        TimeColumnChart(
+                            modelProducer = allTimeSummaryChartModelProducer,
+                            goal = 0L,
+                            hoursFormat = hoursFormat,
+                            hoursMinutesFormat = hoursMinutesFormat,
+                            minutesFormat = minutesFormat,
+                            thickness = 24.dp,
+                            xValueFormatter = remember(allTimeSummaryChartXLabelKey) {
+                                CartesianValueFormatter { context, x, _ ->
+                                    context.model.extraStore[allTimeSummaryChartXLabelKey]
+                                        .getOrNull(x.toInt()) ?: ""
+                                }
+                            },
+                            zoomState = zoomStates[3],
+                            scrollState = scrollStates[3],
+                            modifier = if (!widthExpanded) {
+                                Modifier.sharedElement(
+                                    sharedContentState = this@StatsMainScreen
+                                        .rememberSharedContentState("all time chart"),
+                                    animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                                )
+                            } else Modifier
                         )
                     }
                 }

@@ -4,6 +4,9 @@
 .kotlin
 build
 /local.properties
+androidApp/google-services.json
+androidApp/release.jks
+androidApp/keystore.jks
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -16,3 +19,6 @@ build
 .externalNativeBuild
 .cxx
 local.properties
+androidApp/google-services.json
+androidApp/release.jks
+androidApp/keystore.jks

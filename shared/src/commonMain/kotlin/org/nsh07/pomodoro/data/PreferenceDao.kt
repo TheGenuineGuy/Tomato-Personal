@@ -44,7 +44,7 @@ interface PreferenceDao {
     suspend fun resetStringPreferences()
 
     @Query("SELECT value FROM int_preference WHERE `key` = :key")
-    suspend fun getIntPreference(key: String): Int?
+    suspend fun getIntPreference(key: String): Long?
 
     @Query("SELECT value FROM boolean_preference WHERE `key` = :key")
     suspend fun getBooleanPreference(key: String): Boolean?
@@ -57,4 +57,13 @@ interface PreferenceDao {
 
     @Query("SELECT value FROM string_preference WHERE `key` = :key")
     fun getStringPreferenceFlow(key: String): Flow<String>
+
+    @Query("SELECT * FROM int_preference")
+    suspend fun getAllIntPreferences(): List<IntPreference>
+
+    @Query("SELECT * FROM boolean_preference")
+    suspend fun getAllBooleanPreferences(): List<BooleanPreference>
+
+    @Query("SELECT * FROM string_preference")
+    suspend fun getAllStringPreferences(): List<StringPreference>
 }

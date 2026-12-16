@@ -20,6 +20,9 @@ package org.nsh07.pomodoro.data
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.nsh07.pomodoro.sync.CloudSyncManager
+import org.nsh07.pomodoro.sync.NoOpCloudSyncManager
+import org.nsh07.pomodoro.utils.androidSdkVersionAtLeast
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -31,15 +34,19 @@ import java.time.LocalTime
 interface StatRepository {
     suspend fun insertStat(stat: Stat)
 
-    suspend fun addFocusTime(focusTime: Long)
+    suspend fun replaceStat(stat: Stat)
 
-    suspend fun addBreakTime(breakTime: Long)
+    suspend fun addFocusTime(topicId: Long, focusTime: Long)
+
+    suspend fun addBreakTime(topicId: Long, breakTime: Long)
 
     fun getTodayStat(): Flow<Stat?>
 
     fun getLastNDaysStats(n: Int): Flow<List<Stat>>
 
     fun getLastNDaysAverageFocusTimes(n: Int): Flow<StatTime?>
+
+    fun getAllStatsGroupedByDate(): Flow<List<Stat>>
 
     fun getAllTimeTotalFocusTime(): Flow<Long?>
 
@@ -53,60 +60,86 @@ interface StatRepository {
  */
 class AppStatRepository(
     private val statDao: StatDao,
-    private val ioDispatcher: CoroutineDispatcher
+    private val ioDispatcher: CoroutineDispatcher,
+    private val cloudSyncManager: CloudSyncManager = NoOpCloudSyncManager
 ) : StatRepository {
-    override suspend fun insertStat(stat: Stat) = statDao.insertStat(stat)
-
-    override suspend fun addFocusTime(focusTime: Long) = withContext(ioDispatcher) {
-        val currentDate = LocalDate.now()
-        val currentTime = LocalTime.now().toSecondOfDay()
-        val secondsInDay = 24 * 60 * 60
-
-        if (statDao.statExists(currentDate)) {
-            when (currentTime) {
-                in 0..(secondsInDay / 4) ->
-                    statDao.addFocusTimeQ1(currentDate, focusTime)
-
-                in (secondsInDay / 4)..(secondsInDay / 2) ->
-                    statDao.addFocusTimeQ2(currentDate, focusTime)
-
-                in (secondsInDay / 2)..(3 * secondsInDay / 4) ->
-                    statDao.addFocusTimeQ3(currentDate, focusTime)
-
-                else -> statDao.addFocusTimeQ4(currentDate, focusTime)
-            }
-        } else {
-            when (currentTime) {
-                in 0..(secondsInDay / 4) ->
-                    statDao.insertStat(
-                        Stat(currentDate, focusTime, 0, 0, 0, 0)
-                    )
-
-                in (secondsInDay / 4)..(secondsInDay / 2) ->
-                    statDao.insertStat(
-                        Stat(currentDate, 0, focusTime, 0, 0, 0)
-                    )
-
-                in (secondsInDay / 2)..(3 * secondsInDay / 4) ->
-                    statDao.insertStat(
-                        Stat(currentDate, 0, 0, focusTime, 0, 0)
-                    )
-
-                else ->
-                    statDao.insertStat(
-                        Stat(currentDate, 0, 0, 0, focusTime, 0)
-                    )
-            }
-        }
+    override suspend fun insertStat(stat: Stat) {
+        statDao.insertStat(stat)
+        cloudSyncManager.notifyLocalStatChanged(stat.date, stat.topicId)
     }
 
-    override suspend fun addBreakTime(breakTime: Long) = withContext(ioDispatcher) {
-        val currentDate = LocalDate.now()
-        if (statDao.statExists(currentDate)) {
-            statDao.addBreakTime(currentDate, breakTime)
-        } else {
-            statDao.insertStat(Stat(currentDate, 0, 0, 0, 0, breakTime))
+    override suspend fun replaceStat(stat: Stat) {
+        statDao.replaceStat(stat)
+        cloudSyncManager.notifyLocalStatChanged(stat.date, stat.topicId)
+    }
+
+    override suspend fun addFocusTime(topicId: Long, focusTime: Long) =
+        withContext(ioDispatcher) {
+            val currentTime = LocalTime.now().toSecondOfDay()
+            val secondsInDay = 24 * 60 * 60
+
+            val quarter = when (currentTime) {
+                in 0..(secondsInDay / 4) -> 1
+                in (secondsInDay / 4)..(secondsInDay / 2) -> 2
+                in (secondsInDay / 2)..(3 * secondsInDay / 4) -> 3
+                else -> 4
+            }
+
+            addStatTimes(
+                date = LocalDate.now(),
+                topicId = topicId,
+                focusTimeQ1 = if (quarter == 1) focusTime else 0,
+                focusTimeQ2 = if (quarter == 2) focusTime else 0,
+                focusTimeQ3 = if (quarter == 3) focusTime else 0,
+                focusTimeQ4 = if (quarter == 4) focusTime else 0,
+                breakTime = 0
+            )
         }
+
+    override suspend fun addBreakTime(topicId: Long, breakTime: Long) =
+        withContext(ioDispatcher) {
+            addStatTimes(
+                date = LocalDate.now(),
+                topicId = topicId,
+                focusTimeQ1 = 0,
+                focusTimeQ2 = 0,
+                focusTimeQ3 = 0,
+                focusTimeQ4 = 0,
+                breakTime = breakTime
+            )
+        }
+
+    private suspend fun addStatTimes(
+        date: LocalDate,
+        topicId: Long,
+        focusTimeQ1: Long,
+        focusTimeQ2: Long,
+        focusTimeQ3: Long,
+        focusTimeQ4: Long,
+        breakTime: Long
+    ) {
+        if (androidSdkVersionAtLeast(30)) {
+            statDao.addStatTimes(
+                date = date,
+                topicId = topicId,
+                focusTimeQ1 = focusTimeQ1,
+                focusTimeQ2 = focusTimeQ2,
+                focusTimeQ3 = focusTimeQ3,
+                focusTimeQ4 = focusTimeQ4,
+                breakTime = breakTime
+            )
+        } else {
+            statDao.addStatTimesLegacy(
+                date = date,
+                topicId = topicId,
+                focusTimeQ1 = focusTimeQ1,
+                focusTimeQ2 = focusTimeQ2,
+                focusTimeQ3 = focusTimeQ3,
+                focusTimeQ4 = focusTimeQ4,
+                breakTime = breakTime
+            )
+        }
+        cloudSyncManager.notifyLocalStatChanged(date, topicId)
     }
 
     override fun getTodayStat(): Flow<Stat?> {
@@ -121,6 +154,9 @@ class AppStatRepository(
         val startDate = LocalDate.now().minusDays(n.toLong() - 1)
         return statDao.getLastNDaysAvgStats(n, startDate)
     }
+
+    override fun getAllStatsGroupedByDate(): Flow<List<Stat>> =
+        statDao.getAllStatsGroupedByDate()
 
     override fun getAllTimeTotalFocusTime(): Flow<Long?> =
         statDao.getAllTimeTotalFocusTime()

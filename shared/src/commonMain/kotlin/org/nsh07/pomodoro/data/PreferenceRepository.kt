@@ -17,9 +17,12 @@
 
 package org.nsh07.pomodoro.data
 
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.nsh07.pomodoro.sync.CloudSyncManager
+import org.nsh07.pomodoro.sync.NoOpCloudSyncManager
 
 /**
  * Interface for reading/writing app preferences to the app's database. This style of storage aims
@@ -33,6 +36,12 @@ interface PreferenceRepository {
     suspend fun saveIntPreference(key: String, value: Int): Int
 
     /**
+     * Saves a long preference key-value pair to the database. Shares its storage with
+     * [saveIntPreference].
+     */
+    suspend fun saveLongPreference(key: String, value: Long): Long
+
+    /**
      * Saves a boolean preference key-value pair to the database.
      */
     suspend fun saveBooleanPreference(key: String, value: Boolean): Boolean
@@ -42,10 +51,17 @@ interface PreferenceRepository {
      */
     suspend fun saveStringPreference(key: String, value: String): String
 
+    suspend fun saveColorPreference(key: String, value: Color): Color
+
     /**
      * Retrieves an integer preference key-value pair from the database.
      */
     suspend fun getIntPreference(key: String): Int?
+
+    /**
+     * Retrieves a long preference key-value pair from the database.
+     */
+    suspend fun getLongPreference(key: String): Long?
 
     /**
      * Retrieves a boolean preference key-value pair from the database.
@@ -61,6 +77,8 @@ interface PreferenceRepository {
      * Retrieves a string preference key-value pair from the database.
      */
     suspend fun getStringPreference(key: String): String?
+
+    suspend fun getColorPreference(key: String): Color?
 
     /**
      * Retrieves a string preference key-value pair as a flow from the database.
@@ -79,27 +97,54 @@ interface PreferenceRepository {
  */
 class AppPreferenceRepository(
     private val preferenceDao: PreferenceDao,
-    private val ioDispatcher: CoroutineDispatcher
+    private val ioDispatcher: CoroutineDispatcher,
+    private val cloudSyncManager: CloudSyncManager = NoOpCloudSyncManager
 ) : PreferenceRepository {
     override suspend fun saveIntPreference(key: String, value: Int): Int =
         withContext(ioDispatcher) {
+            preferenceDao.insertIntPreference(IntPreference(key, value.toLong()))
+            cloudSyncManager.notifyLocalPrefChanged(key)
+            value
+        }
+
+    override suspend fun saveLongPreference(key: String, value: Long): Long =
+        withContext(ioDispatcher) {
             preferenceDao.insertIntPreference(IntPreference(key, value))
+            cloudSyncManager.notifyLocalPrefChanged(key)
             value
         }
 
     override suspend fun saveBooleanPreference(key: String, value: Boolean): Boolean =
         withContext(ioDispatcher) {
             preferenceDao.insertBooleanPreference(BooleanPreference(key, value))
+            cloudSyncManager.notifyLocalPrefChanged(key)
             value
         }
 
     override suspend fun saveStringPreference(key: String, value: String): String =
         withContext(ioDispatcher) {
             preferenceDao.insertStringPreference(StringPreference(key, value))
+            cloudSyncManager.notifyLocalPrefChanged(key)
+            value
+        }
+
+    override suspend fun saveColorPreference(key: String, value: Color): Color =
+        withContext(ioDispatcher) {
+            preferenceDao.insertIntPreference(
+                IntPreference(
+                    key,
+                    ComposeColorConverter.fromColor(value)
+                )
+            )
+            cloudSyncManager.notifyLocalPrefChanged(key)
             value
         }
 
     override suspend fun getIntPreference(key: String): Int? = withContext(ioDispatcher) {
+        preferenceDao.getIntPreference(key)?.toInt()
+    }
+
+    override suspend fun getLongPreference(key: String): Long? = withContext(ioDispatcher) {
         preferenceDao.getIntPreference(key)
     }
 
@@ -112,6 +157,10 @@ class AppPreferenceRepository(
 
     override suspend fun getStringPreference(key: String): String? = withContext(ioDispatcher) {
         preferenceDao.getStringPreference(key)
+    }
+
+    override suspend fun getColorPreference(key: String): Color? = withContext(ioDispatcher) {
+        preferenceDao.getIntPreference(key)?.let { ComposeColorConverter.toColor(it) }
     }
 
     override fun getStringPreferenceFlow(key: String): Flow<String> =

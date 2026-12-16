@@ -28,12 +28,15 @@ import com.patrykandpatrick.vico.compose.cartesian.VicoScrollState
 import com.patrykandpatrick.vico.compose.cartesian.VicoZoomState
 import com.patrykandpatrick.vico.compose.cartesian.Zoom
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.compose.cartesian.data.columnSeries
-import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
+import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -42,21 +45,34 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.nsh07.pomodoro.data.Stat
 import org.nsh07.pomodoro.data.StatRepository
+import org.nsh07.pomodoro.data.TopicRepository
 import org.nsh07.pomodoro.di.AppInfo
 import org.nsh07.pomodoro.ui.Screen
+import org.nsh07.pomodoro.ui.settingsScreen.screens.sampleTopics
+import org.nsh07.pomodoro.utils.OS
+import org.nsh07.pomodoro.utils.currentOS
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** A chart's scroll offset, as a fraction of its maximum, and its zoom factor. */
+data class ChartViewport(val scrollFraction: Float = 1f, val zoom: Float = 0f)
+
 class StatsViewModel(
     private val statRepository: StatRepository,
+    private val topicRepository: TopicRepository,
     private val appInfo: AppInfo,
 ) : ViewModel() {
     val backStack = mutableStateListOf<Screen.Stats>(Screen.Stats.Main)
 
-    val chartScrollStates = List(3) {
+    /**
+     * For the main screen only, the detail screens build their own. Two `CartesianChartHost`s
+     * sharing one state object invalidate each other every frame for as long as both are composed,
+     * as each writes width-derived values into it from its draw phase and reads them back there.
+     */
+    val summaryChartScrollStates = List(4) {
         VicoScrollState(
             scrollEnabled = true,
             initialScroll = Scroll.Absolute.End,
@@ -66,12 +82,33 @@ class StatsViewModel(
         )
     }
 
-    val chartZoomStates = List(3) {
+    val summaryChartZoomStates = List(4) {
         VicoZoomState(
-            zoomEnabled = true,
+            zoomEnabled = currentOS == OS.ANDROID,
             initialZoom = Zoom.fixed(),
             minZoom = Zoom.min(Zoom.Content, Zoom.fixed()),
             maxZoom = Zoom.max(Zoom.fixed(10f), Zoom.Content)
+        )
+    }
+
+    var summaryChartViewport = ChartViewport()
+        private set
+
+    fun captureSummaryChartViewport(screen: Screen.Stats) {
+        val index = when (screen) {
+            Screen.Stats.LastWeek -> 0
+            Screen.Stats.LastMonth -> 1
+            Screen.Stats.LastYear -> 2
+            Screen.Stats.AllTime -> 3
+            Screen.Stats.Main -> return
+        }
+        val scrollState = summaryChartScrollStates[index]
+        val maxValue = scrollState.maxValue
+        summaryChartViewport = ChartViewport(
+            // A fraction because the detail chart is a different width
+            scrollFraction = if (maxValue > 0f) (scrollState.value / maxValue).coerceIn(0f, 1f)
+            else 1f,
+            zoom = summaryChartZoomStates[index].value
         )
     }
 
@@ -83,6 +120,20 @@ class StatsViewModel(
 
     val lastYearChartProducer = CartesianChartModelProducer()
     val lastYearXLabelKey = ExtraStore.Key<List<String>>()
+
+    val allTimeMonthlyChartProducer = CartesianChartModelProducer()
+    val allTimeMonthlyXLabelKey = ExtraStore.Key<List<String>>()
+
+    val allTimeYearlyChartProducer = CartesianChartModelProducer()
+    val allTimeYearlyXLabelKey = ExtraStore.Key<List<String>>()
+
+    val allTimeYearDailyChartProducer = CartesianChartModelProducer()
+    val allTimeYearDailyXLabelKey = ExtraStore.Key<List<String>>()
+
+    private val _allTimeGranularity = MutableStateFlow(AllTimeGranularity.MONTHLY)
+    val allTimeGranularity: StateFlow<AllTimeGranularity> = _allTimeGranularity.asStateFlow()
+
+    private val _selectedAllTimeYear = MutableStateFlow<Int?>(null)
 
     private val yearDayFormatter = DateTimeFormatter.ofPattern("d MMM")
 
@@ -108,6 +159,36 @@ class StatsViewModel(
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
     private val lastYearStatsFlow = statRepository.getLastNDaysStats(365).filter { it.isNotEmpty() }
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+    private val allStatsFlow = statRepository.getAllStatsGroupedByDate()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+
+    val hasAllTimeStats: StateFlow<Boolean> = allStatsFlow
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val allTimeAvailableYears: StateFlow<List<Int>> = allStatsFlow
+        .map { AllTimeStatsAggregator.availableYearsDescending(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeAllTimeYear: StateFlow<Int?> = combine(
+        allTimeAvailableYears,
+        _selectedAllTimeYear
+    ) { years, selected ->
+        when {
+            years.isEmpty() -> null
+            selected != null && selected in years -> selected
+            else -> years.first()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setAllTimeGranularity(granularity: AllTimeGranularity) {
+        _allTimeGranularity.value = granularity
+    }
+
+    fun selectAllTimeYear(year: Int) {
+        _selectedAllTimeYear.value = year
+    }
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
@@ -119,7 +200,7 @@ class StatsViewModel(
                 val values = reversed.map { it.totalFocusTime() }
 
                 lastWeekChartProducer.runTransaction {
-                    columnSeries { series(values) }
+                    columnModel { series(values) }
                     extras { it[lastWeekXLabelKey] = keys }
                 }
             }
@@ -132,7 +213,7 @@ class StatsViewModel(
                 val values = reversed.map { it.totalFocusTime() }
 
                 lastMonthChartProducer.runTransaction {
-                    columnSeries { series(values) }
+                    columnModel { series(values) }
                     extras { it[lastMonthXLabelKey] = keys }
                 }
             }
@@ -145,12 +226,88 @@ class StatsViewModel(
                 val values = reversed.map { it.totalFocusTime() }
 
                 lastYearChartProducer.runTransaction {
-                    lineSeries { series(values) }
+                    lineModel { series(values) }
                     extras { it[lastYearXLabelKey] = keys }
                 }
             }
         }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            allStatsFlow.filter { it.isNotEmpty() }.collect { list ->
+                val monthly = AllTimeStatsAggregator.aggregateMonthly(list)
+                if (monthly.isNotEmpty()) {
+                    allTimeMonthlyChartProducer.runTransaction {
+                        columnModel { series(monthly.map { it.focusMs }) }
+                        extras { it[allTimeMonthlyXLabelKey] = monthly.map { it.label } }
+                    }
+                }
+
+                val yearly = AllTimeStatsAggregator.aggregateYearly(list)
+                if (yearly.isNotEmpty()) {
+                    allTimeYearlyChartProducer.runTransaction {
+                        columnModel { series(yearly.map { it.focusMs }) }
+                        extras { it[allTimeYearlyXLabelKey] = yearly.map { it.label } }
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(allStatsFlow, activeAllTimeYear) { list, year ->
+                if (list.isEmpty() || year == null) emptyList()
+                else AllTimeStatsAggregator.continuousYearStats(list, year)
+            }.filter { it.isNotEmpty() }.collect { dailyStats ->
+                val keys = dailyStats.map { it.date.format(yearDayFormatter) }
+                val values = dailyStats.map { it.totalFocusTime() }
+                allTimeYearDailyChartProducer.runTransaction {
+                    lineModel { series(values) }
+                    extras { it[allTimeYearDailyXLabelKey] = keys }
+                }
+            }
+        }
     }
+
+    val selectedYearFocusHeatmapData: StateFlow<List<Stat?>> =
+        combine(allStatsFlow, activeAllTimeYear) { list, year ->
+            if (list.isEmpty() || year == null) emptyList()
+            else AllTimeStatsAggregator.buildHeatmapData(
+                AllTimeStatsAggregator.continuousYearStats(list, year)
+            )
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val selectedYearMaxFocus: StateFlow<Long> =
+        combine(allStatsFlow, activeAllTimeYear) { list, year ->
+            if (year == null) Long.MAX_VALUE
+            else list.filter { it.date.year == year }
+                .fastMaxBy { it.totalFocusTime() }
+                ?.totalFocusTime()
+                ?: Long.MAX_VALUE
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Long.MAX_VALUE)
+
+    val allTimeFocusBreakdownValues: StateFlow<Pair<List<Long>, Long>> =
+        combine(allStatsFlow, _allTimeGranularity, activeAllTimeYear) { list, granularity, year ->
+            when {
+                list.isEmpty() -> listOf(0L, 0L, 0L, 0L) to 0L
+                granularity == AllTimeGranularity.BY_YEAR && year != null -> {
+                    val yearDaily = AllTimeStatsAggregator.continuousYearStats(list, year)
+                    AllTimeStatsAggregator.computeDailyBreakdown(
+                        stats = yearDaily,
+                        endDate = yearDaily.maxOfOrNull { it.date } ?: LocalDate.now()
+                    )
+                }
+                else -> AllTimeStatsAggregator.computeDailyBreakdown(list)
+            }
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = Pair(listOf(0L, 0L, 0L, 0L), 0L)
+            )
 
     val lastYearMaxFocus: StateFlow<Long> = lastYearStatsFlow
         .map { list ->
@@ -287,21 +444,28 @@ class StatsViewModel(
     fun generateSampleData() {
         if (appInfo.debug) {
             viewModelScope.launch {
-                val today = LocalDate.now().plusDays(1)
-                var it = today.minusDays(365)
+                sampleTopics.take(5).forEach { topic ->
+                    topicRepository.insertTopic(topic)
 
-                while (it.isBefore(today)) {
-                    statRepository.insertStat(
-                        Stat(
-                            it,
-                            (0..30 * 60 * 1000L).random(),
-                            (1 * 60 * 60 * 1000L..3 * 60 * 60 * 1000L).random(),
-                            (0..3 * 60 * 60 * 1000L).random(),
-                            (0..1 * 60 * 60 * 1000L).random(),
-                            (0..100 * 60 * 1000L).random()
-                        )
-                    )
-                    it = it.plusDays(1)
+                    val today = LocalDate.now().plusDays(1)
+                    var it = today.minusDays(365)
+
+                    while (it.isBefore(today)) {
+                        if ((0..10).random() > 2) {
+                            statRepository.replaceStat(
+                                Stat(
+                                    it,
+                                    topic.id,
+                                    (0..30 * 60 * 1000L).random(),
+                                    (1 * 60 * 60 * 1000L..3 * 60 * 60 * 1000L).random(),
+                                    (0..3 * 60 * 60 * 1000L).random(),
+                                    (0..1 * 60 * 60 * 1000L).random(),
+                                    (0..100 * 60 * 1000L).random()
+                                )
+                            )
+                        }
+                        it = it.plusDays(1)
+                    }
                 }
             }
         }

@@ -35,9 +35,11 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +67,7 @@ import org.nsh07.pomodoro.ui.theme.LocalAppFonts
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.PANE_MAX_WIDTH
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.segmentedListItemShapes
 import org.nsh07.pomodoro.ui.theme.TomatoTheme
+import org.nsh07.pomodoro.ui.topBarWindowInsets
 import tomato.shared.generated.resources.Res
 import tomato.shared.generated.resources.arrow_back
 import tomato.shared.generated.resources.back
@@ -85,12 +88,13 @@ fun BackupRestoreScreen(
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var showDialog by remember { mutableIntStateOf(0) }
 
     var backupState by remember { mutableStateOf(BackupRestoreState.CHOOSE_FILE) }
 
-    val widthExpanded = currentWindowAdaptiveInfo()
+    val widthExpanded = currentWindowAdaptiveInfoV2()
         .windowSizeClass
         .isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
 
@@ -135,6 +139,7 @@ fun BackupRestoreScreen(
         Scaffold(
             topBar = {
                 LargeFlexibleTopAppBar(
+                    windowInsets = topBarWindowInsets(),
                     title = {
                         Text(
                             stringResource(Res.string.backup_and_restore),
@@ -163,6 +168,7 @@ fun BackupRestoreScreen(
                     scrollBehavior = scrollBehavior
                 )
             },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = barColors.containerColor,
             modifier = modifier
                 .widthIn(max = PANE_MAX_WIDTH)
@@ -177,9 +183,11 @@ fun BackupRestoreScreen(
                     .padding(horizontal = 16.dp)
             ) {
                 item {
-                    DriveBackupSection()
-                    Spacer(Modifier.height(12.dp))
                     Spacer(Modifier.height(14.dp))
+                    CloudSyncSection(
+                        onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                    )
+                    Spacer(Modifier.height(16.dp))
                 }
 
                 item {

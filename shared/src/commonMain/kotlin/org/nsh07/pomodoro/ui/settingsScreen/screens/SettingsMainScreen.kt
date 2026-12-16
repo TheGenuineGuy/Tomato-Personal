@@ -38,16 +38,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -55,14 +51,12 @@ import androidx.compose.ui.unit.sp
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
-import org.nsh07.pomodoro.di.AppInfo
+import org.nsh07.pomodoro.BuildKonfig
 import org.nsh07.pomodoro.settingsScreens
 import org.nsh07.pomodoro.ui.Screen
 import org.nsh07.pomodoro.ui.SettingsNavItem
 import org.nsh07.pomodoro.ui.mergePaddingValues
 import org.nsh07.pomodoro.ui.settingsScreen.ResetDataDialog
-import org.nsh07.pomodoro.ui.settingsScreen.components.LocaleBottomSheet
 import org.nsh07.pomodoro.ui.settingsScreen.viewModel.SettingsAction
 import org.nsh07.pomodoro.ui.settingsScreen.viewModel.SettingsState
 import org.nsh07.pomodoro.ui.theme.CustomColors.listItemColors
@@ -70,7 +64,7 @@ import org.nsh07.pomodoro.ui.theme.CustomColors.topBarColors
 import org.nsh07.pomodoro.ui.theme.LocalAppFonts
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.segmentedListItemShapes
 import org.nsh07.pomodoro.ui.theme.TomatoTheme
-import org.nsh07.pomodoro.utils.androidSdkVersionAtLeast
+import org.nsh07.pomodoro.ui.topBarWindowInsets
 import tomato.shared.generated.resources.Res
 import tomato.shared.generated.resources.about
 import tomato.shared.generated.resources.app_name
@@ -78,7 +72,6 @@ import tomato.shared.generated.resources.arrow_forward_big
 import tomato.shared.generated.resources.backup
 import tomato.shared.generated.resources.backup_and_restore
 import tomato.shared.generated.resources.info
-import tomato.shared.generated.resources.language
 import tomato.shared.generated.resources.reset_data
 import tomato.shared.generated.resources.restore
 import tomato.shared.generated.resources.settings
@@ -89,28 +82,15 @@ fun SettingsMainScreen(
     settingsState: SettingsState,
     contentPadding: PaddingValues,
     currentScreen: Screen.Settings,
-    isPlus: Boolean,
     onAction: (SettingsAction) -> Unit,
     onNavigate: (Screen.Settings) -> Unit,
-    setShowPaywall: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    appInfo: AppInfo = koinInject()
+    modifier: Modifier = Modifier
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    val widthExpanded = currentWindowAdaptiveInfo()
+    val widthExpanded = currentWindowAdaptiveInfoV2()
         .windowSizeClass
         .isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
-
-    val currentLocale =
-        if (androidSdkVersionAtLeast(33)) {
-            LocalLocale.current
-        } else null
-
-    var showLocaleSheet by remember { mutableStateOf(false) }
-
-    if (showLocaleSheet)
-        LocaleBottomSheet({ showLocaleSheet = it })
 
     if (settingsState.isShowingEraseDataDialog) {
         ResetDataDialog(
@@ -122,6 +102,7 @@ fun SettingsMainScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                windowInsets = topBarWindowInsets(),
                 title = {
                     Text(
                         stringResource(Res.string.settings),
@@ -151,20 +132,22 @@ fun SettingsMainScreen(
         ) {
             item { Spacer(Modifier.height(14.dp)) }
 
-
             itemsIndexed(settingsScreens) { index, item ->
                 SegmentedListItem(
                     leadingContent = {
                         Icon(painterResource(item.icon), null)
                     },
-                    supportingContent = {
-                        val innerStrings = item.innerSettings.map { stringResource(it) }
-                        val joinedText = remember(innerStrings) { innerStrings.joinToString(", ") }
-                        Text(
-                            joinedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    supportingContent = item.innerSettings?.let { innerSettings ->
+                        {
+                            val innerStrings = innerSettings.map { stringResource(it) }
+                            val joinedText =
+                                remember(innerStrings) { innerStrings.joinToString(", ") }
+                            Text(
+                                joinedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     },
                     trailingContent = if (!widthExpanded) {
                         { Icon(painterResource(Res.drawable.arrow_forward_big), null) }
@@ -184,21 +167,24 @@ fun SettingsMainScreen(
                         Screen.Settings.Backup,
                         Res.drawable.backup,
                         Res.string.backup_and_restore,
-                        listOf(Res.string.backup, Res.string.restore, Res.string.reset_data)
+                        listOf(Res.string.backup, Res.string.restore)
                     )
                 }
                 SegmentedListItem(
                     leadingContent = {
                         Icon(painterResource(item.icon), null)
                     },
-                    supportingContent = {
-                        val innerStrings = item.innerSettings.map { stringResource(it) }
-                        val joinedText = remember(innerStrings) { innerStrings.joinToString(", ") }
-                        Text(
-                            joinedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    supportingContent = item.innerSettings?.let { innerSettings ->
+                        {
+                            val innerStrings = innerSettings.map { stringResource(it) }
+                            val joinedText =
+                                remember(innerStrings) { innerStrings.joinToString(", ") }
+                            Text(
+                                joinedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     },
                     trailingContent = if (!widthExpanded) {
                         { Icon(painterResource(Res.drawable.arrow_forward_big), null) }
@@ -215,7 +201,7 @@ fun SettingsMainScreen(
                         Icon(painterResource(Res.drawable.info), null)
                     },
                     supportingContent = {
-                        Text(stringResource(Res.string.app_name) + " ${appInfo.versionName}")
+                        Text(stringResource(Res.string.app_name) + " ${BuildKonfig.VERSION_NAME}")
                     },
                     trailingContent = if (!widthExpanded) {
                         { Icon(painterResource(Res.drawable.arrow_forward_big), null) }
@@ -229,22 +215,9 @@ fun SettingsMainScreen(
 
             item { Spacer(Modifier.height(12.dp)) }
 
-            if (currentLocale != null)
-                item {
-                    SegmentedListItem(
-                        leadingContent = {
-                            Icon(painterResource(Res.drawable.language), contentDescription = null)
-                        },
-                        supportingContent = {
-                            Text(currentLocale.platformLocale.displayLanguage)
-                        },
-                        selected = showLocaleSheet,
-                        shapes = segmentedListItemShapes(0, 1),
-                        colors = listItemColors,
-                        onClick = { showLocaleSheet = true }
-                    ) { Text(stringResource(Res.string.language)) }
-                }
-
+            item {
+                PlatformSettings()
+            }
 
             item { Spacer(Modifier.height(12.dp)) }
 
@@ -274,11 +247,8 @@ private fun SettingsMainScreenPreview() {
             settingsState = SettingsState(),
             contentPadding = PaddingValues(),
             currentScreen = Screen.Settings.Main,
-            isPlus = false,
             onAction = {},
-            onNavigate = {},
-            setShowPaywall = {},
-            appInfo = AppInfo(debug = true, versionName = "1.0.0", versionCode = 1L)
+            onNavigate = {}
         )
     }
 }

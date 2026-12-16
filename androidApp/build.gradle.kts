@@ -26,6 +26,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.koin.compiler)
+    alias(libs.plugins.google.services)
 }
 
 tasks.withType(Test::class) {
@@ -38,14 +39,15 @@ tasks.withType(Test::class) {
 
 android {
     namespace = "org.nsh07.pomodoro"
-    compileSdk = 36
+    compileSdk = libs.versions.app.targetSdk.get().toInt()
 
     defaultConfig {
         applicationId = "org.nsh07.pomodoro.personal"
-        minSdk = 26
-        targetSdk = 36
-        versionCode = 34
-        versionName = "1.8.5"
+
+        minSdk = libs.versions.app.minSdk.get().toInt()
+        targetSdk = libs.versions.app.targetSdk.get().toInt()
+        versionCode = libs.versions.app.versionCode.get().toInt()
+        versionName = libs.versions.app.versionName.get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -56,27 +58,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/debug.jks")
-            storePassword = System.getenv("STORE_PASSWORD") ?: "android"
-            keyAlias = System.getenv("KEY_ALIAS") ?: "androiddebugkey"
-            keyPassword = System.getenv("KEY_PASSWORD") ?: "android"
-        }
-    }
-
-    packaging {
-        resources {
-            excludes += setOf(
-                "META-INF/INDEX.LIST",
-                "META-INF/DEPENDENCIES",
-                "META-INF/LICENSE",
-                "META-INF/LICENSE.txt",
-                "META-INF/license.txt",
-                "META-INF/NOTICE",
-                "META-INF/NOTICE.txt",
-                "META-INF/notice.txt",
-                "META-INF/ASL2.0",
-                "META-INF/*.kotlin_module"
-            )
+            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "release.jks")
+            storePassword = System.getenv("STORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
         }
     }
 
@@ -98,13 +83,6 @@ android {
             isDefault = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules-foss.pro"
-            )
-        }
-        create("play") {
-            dimension = "version"
-            versionNameSuffix = "-play"
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules-play.pro"
             )
         }
     }
@@ -142,15 +120,18 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+koinCompiler {
+    compileSafety.set(false)
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime)
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.adaptive)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.ui)
+    implementation(libs.compose.ui)
     implementation(libs.androidx.material3)
 
     implementation(libs.androidx.glance.appwidget)
@@ -158,22 +139,10 @@ dependencies {
     implementation(libs.androidx.glance.preview)
     implementation(libs.androidx.glance.appwidget.preview)
 
-    "playImplementation"(libs.revenuecat.purchases)
-    "playImplementation"(libs.revenuecat.purchases.ui)
-
     // koin
     implementation(project.dependencies.platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.koin.android)
-
-    // TODO: remove this when CMP migration is done
-    implementation(libs.koin.compose)
-    implementation(libs.koin.compose.viewmodel)
-    implementation(libs.androidx.navigation3.runtime)
-    implementation(libs.androidx.navigation3.ui)
-    implementation(libs.components.resources)
-
-    testImplementation(libs.junit)
 
     implementation(project(":shared"))
 }

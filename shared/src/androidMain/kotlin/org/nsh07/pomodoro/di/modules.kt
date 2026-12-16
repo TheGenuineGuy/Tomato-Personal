@@ -24,9 +24,16 @@ import org.koin.dsl.module
 import org.koin.plugin.module.dsl.create
 import org.koin.plugin.module.dsl.single
 import org.koin.plugin.module.dsl.viewModel
+import org.nsh07.pomodoro.BuildKonfig
 import org.nsh07.pomodoro.data.AndroidBackupRestoreManager
 import org.nsh07.pomodoro.data.AppDatabase
+import org.nsh07.pomodoro.data.AppTopicRepository
 import org.nsh07.pomodoro.data.BackupRestoreManager
+import org.nsh07.pomodoro.data.MIGRATION_2_3
+import org.nsh07.pomodoro.data.SeedDefaultTopicCallback
+import org.nsh07.pomodoro.data.TopicRepository
+import org.nsh07.pomodoro.sync.CloudSyncManager
+import org.nsh07.pomodoro.sync.FirebaseSyncManager
 import org.nsh07.pomodoro.ui.settingsScreen.screens.backupRestore.viewModel.BackupRestoreViewModel
 import org.nsh07.pomodoro.ui.settingsScreen.viewModel.SettingsViewModel
 import org.nsh07.pomodoro.ui.statsScreen.viewModel.StatsViewModel
@@ -36,6 +43,7 @@ val dbModule = module {
     single<AppDatabase> { create(::createDatabase) }
     single { get<AppDatabase>().preferenceDao() }
     single { get<AppDatabase>().statDao() }
+    single { get<AppDatabase>().topicDao() }
     single { get<AppDatabase>().systemDao() }
 }
 
@@ -48,13 +56,18 @@ val viewModels = module {
 
 val androidModule = module {
     single<AndroidBackupRestoreManager>() bind BackupRestoreManager::class
-    single { org.nsh07.pomodoro.backup.GoogleDriveBackupManager(get()) }
+    single<AppTopicRepository>() bind TopicRepository::class
+    single<FirebaseSyncManager>() bind CloudSyncManager::class
 }
 
 private fun createDatabase(context: Context): AppDatabase {
-    return Room.databaseBuilder(
-        context,
-        AppDatabase::class.java,
-        "app_database"
-    ).build()
+    return Room
+        .databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            BuildKonfig.DATABASE_NAME
+        )
+        .addMigrations(MIGRATION_2_3)
+        .addCallback(SeedDefaultTopicCallback)
+        .build()
 }
