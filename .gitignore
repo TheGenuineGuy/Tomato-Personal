@@ -19,6 +19,3 @@ androidApp/keystore.jks
 .externalNativeBuild
 .cxx
 local.properties
-androidApp/google-services.json
-androidApp/release.jks
-androidApp/keystore.jks

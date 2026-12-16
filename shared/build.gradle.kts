@@ -117,12 +117,6 @@ kotlin {
             implementation(libs.googleid)
         }
 
-        androidInstrumentedTest.dependencies {
-            implementation(libs.androidx.junit)
-            implementation(libs.androidx.espresso.core)
-            implementation(libs.androidx.ui.test.junit4)
-        }
-
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)
 

@@ -67,6 +67,74 @@ class MigrationTest {
     }
 
     @Test
+    fun `migrating 1 to 3 preserves stats and moves int preferences onto the default topic`() {
+        helper.createDatabase(1).use { db ->
+            db.execSQL("INSERT INTO int_preference (key, value) VALUES ('focus_time', 1800000)")
+            db.execSQL("INSERT INTO int_preference (key, value) VALUES ('short_break_time', 600000)")
+            db.execSQL("INSERT INTO int_preference (key, value) VALUES ('long_break_time', 1200000)")
+            db.execSQL("INSERT INTO int_preference (key, value) VALUES ('session_length', 6)")
+            db.execSQL("INSERT INTO int_preference (key, value) VALUES ('theme', 2)")
+            db.execSQL(
+                """
+                INSERT INTO stat (date, focusTimeQ1, focusTimeQ2, focusTimeQ3, focusTimeQ4, breakTime)
+                VALUES ('2026-03-12', 1617943, 5704591, 556490, 1200498, 3939448)
+                """
+            )
+        }
+
+        helper.runMigrationsAndValidate(3, listOf(MIGRATION_2_3)).use { db ->
+            val topic = db.selectRow(
+                """
+                SELECT id, name, color, shape, focusTime, shortBreakTime, longBreakTime,
+                       sessionLength, autostartNextSession, dndEnabled
+                FROM topic
+                """
+            )
+
+            assertContentEquals(
+                listOf(
+                    DEFAULT_TOPIC_ID,
+                    Topic.defaultTopic.name,
+                    Topic.defaultTopic.color.value.toLong(),
+                    Topic.defaultTopic.shape.name,
+                    1800000L,
+                    600000L,
+                    1200000L,
+                    6L,
+                    0L,
+                    0L
+                ),
+                topic
+            )
+
+            assertEquals(1L, db.selectLong("SELECT COUNT(*) FROM stat"))
+            assertEquals(
+                1L,
+                db.selectLong("SELECT COUNT(*) FROM stat WHERE topicId = $DEFAULT_TOPIC_ID")
+            )
+
+            val stat = db.selectRow(
+                """
+                SELECT focusTimeQ1, focusTimeQ2, focusTimeQ3, focusTimeQ4, breakTime
+                FROM stat WHERE date = '2026-03-12'
+                """
+            )
+            assertContentEquals(listOf(1617943L, 5704591L, 556490L, 1200498L, 3939448L), stat)
+
+            assertEquals(
+                0L,
+                db.selectLong(
+                    """
+                    SELECT COUNT(*) FROM int_preference
+                    WHERE key IN ('focus_time', 'short_break_time', 'long_break_time', 'session_length')
+                    """
+                )
+            )
+            assertEquals(2L, db.selectLong("SELECT value FROM int_preference WHERE key = 'theme'"))
+        }
+    }
+
+    @Test
     fun `migrating 2 to 3 seeds the default topic from the global preferences`() {
         helper.createDatabase(2).use { db ->
             db.execSQL("INSERT INTO int_preference (key, value) VALUES ('focus_time', 1800000)")
@@ -80,8 +148,8 @@ class MigrationTest {
         helper.runMigrationsAndValidate(3, listOf(MIGRATION_2_3)).use { db ->
             val topic = db.selectRow(
                 """
-                SELECT id, name, shape, focusTime, shortBreakTime, longBreakTime, sessionLength,
-                       autostartNextSession, dndEnabled
+                SELECT id, name, color, shape, focusTime, shortBreakTime, longBreakTime,
+                       sessionLength, autostartNextSession, dndEnabled
                 FROM topic
                 """
             )
@@ -90,6 +158,7 @@ class MigrationTest {
                 listOf(
                     DEFAULT_TOPIC_ID,
                     Topic.defaultTopic.name,
+                    Topic.defaultTopic.color.value.toLong(),
                     Topic.defaultTopic.shape.name,
                     1800000L,
                     600000L,

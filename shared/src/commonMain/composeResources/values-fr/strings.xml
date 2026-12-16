@@ -78,7 +78,7 @@
     <string name="dynamic_color">Couleur dynamique</string>
     <string name="dynamic_color_desc">Adapter les couleurs à celles de votre fond d\u0027écran</string>
     <string name="tomato_foss_desc">Toutes les fonctionnalités sont déverrouillées dans cette version. Si mon application a fait une différence dans votre vie, veuillez envisager de me soutenir en faisant un don sur %1$s.</string>
-    <string name="app_name_plus" translatable="false">Tomato+</string>
+    <string name="app_name_plus" translatable="false">Potato+</string>
     <string name="get_plus">Obtenir Tomato+</string>
     <string name="tomato_foss" translatable="false">Tomato FOSS</string>
     <string name="language">Langue</string>

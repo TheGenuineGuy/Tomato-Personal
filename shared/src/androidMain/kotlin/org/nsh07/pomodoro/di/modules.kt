@@ -27,11 +27,9 @@ import org.koin.plugin.module.dsl.viewModel
 import org.nsh07.pomodoro.BuildKonfig
 import org.nsh07.pomodoro.data.AndroidBackupRestoreManager
 import org.nsh07.pomodoro.data.AppDatabase
-import org.nsh07.pomodoro.data.AppTopicRepository
 import org.nsh07.pomodoro.data.BackupRestoreManager
 import org.nsh07.pomodoro.data.MIGRATION_2_3
 import org.nsh07.pomodoro.data.SeedDefaultTopicCallback
-import org.nsh07.pomodoro.data.TopicRepository
 import org.nsh07.pomodoro.sync.CloudSyncManager
 import org.nsh07.pomodoro.sync.FirebaseSyncManager
 import org.nsh07.pomodoro.ui.settingsScreen.screens.backupRestore.viewModel.BackupRestoreViewModel
@@ -56,7 +54,6 @@ val viewModels = module {
 
 val androidModule = module {
     single<AndroidBackupRestoreManager>() bind BackupRestoreManager::class
-    single<AppTopicRepository>() bind TopicRepository::class
     single<FirebaseSyncManager>() bind CloudSyncManager::class
 }
 

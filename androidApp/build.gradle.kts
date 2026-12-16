@@ -72,7 +72,7 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
-            applicationIdSuffix = ".debug"
+            // Share org.nsh07.pomodoro.personal with release so google-services.json matches
         }
     }
 

@@ -75,7 +75,7 @@
     <string name="sound">Звук</string>
     <string name="dnd">Не турбувати</string>
     <string name="dnd_desc">Активувати режим «Не турбувати», доки таймер активний</string>
-    <string name="app_name_plus" translatable="false">Tomato+</string>
+    <string name="app_name_plus" translatable="false">Potato+</string>
     <string name="get_plus">Отримати Tomato+</string>
     <string name="dynamic_color">Динамічний колір</string>
     <string name="dynamic_color_desc">Адаптуйте кольори теми зі своїх шпалер</string>

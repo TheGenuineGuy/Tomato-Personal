@@ -20,7 +20,7 @@
     <string name="alarm_sound">鬧鐘聲音</string>
     <string name="always_on_display">螢幕長亮模式</string>
     <string name="always_on_display_desc">在計時畫面任意點擊以切換至螢幕長亮模式</string>
-    <string name="app_name" translatable="false">Tomato</string>
+    <string name="app_name" translatable="false">Potato</string>
     <string name="black_theme">純黑主題</string>
     <string name="black_theme_desc">使用純黑的深色主題</string>
     <string name="break_">休息</string>
@@ -76,7 +76,7 @@
     <string name="sound">聲音</string>
     <string name="dnd">請勿打擾</string>
     <string name="dnd_desc">執行專注計時器時自動開啟請勿打擾模式</string>
-    <string name="app_name_plus" translatable="false">Tomato+</string>
+    <string name="app_name_plus" translatable="false">Potato+</string>
     <string name="get_plus">取得 Tomato+</string>
     <string name="dynamic_color">動態配色</string>
     <string name="dynamic_color_desc">根據桌布自動調整主題顏色</string>

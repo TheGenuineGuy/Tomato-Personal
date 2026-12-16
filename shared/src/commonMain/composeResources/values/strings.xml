@@ -85,8 +85,8 @@
     <string name="more_info">More info</string>
     <string name="now_bar">Now Bar</string>
     <string name="ok">OK</string>
-    <string name="open_tomato">Open Tomato</string>
-    <string name="quit_tomato">Quit Tomato</string>
+    <string name="open_tomato">Open Potato</string>
+    <string name="quit_tomato">Quit Potato</string>
     <string name="pause">Pause</string>
     <string name="paused">Paused</string>
     <string name="play">Play</string>
@@ -191,7 +191,6 @@
     <string name="cloud_sync_sign_out_confirm">Sign out of cloud sync? Your local data will stay on this device.</string>
     <string name="cloud_sync_synced_msg">Synced with cloud</string>
     <string name="cloud_sync_syncing">Syncing…</string>
-    <string name="all_time">All time</string>
     <string name="monthly">Monthly</string>
     <string name="yearly">Yearly</string>
     <string name="by_year">By year</string>
