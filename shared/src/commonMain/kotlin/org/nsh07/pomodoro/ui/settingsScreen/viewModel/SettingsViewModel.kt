@@ -348,6 +348,7 @@ class SettingsViewModel(
                 currentState.copy(alarmSoundUri = uri)
             }
             preferenceRepository.saveStringPreference("alarm_sound", uri.toString())
+            timerHelper.onAction(TimerAction.UpdateAlarmTone)
         }
     }
 

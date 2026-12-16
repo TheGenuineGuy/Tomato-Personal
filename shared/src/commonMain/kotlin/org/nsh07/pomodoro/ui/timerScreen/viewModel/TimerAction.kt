@@ -28,4 +28,5 @@ sealed interface TimerAction {
     data object UndoReset : TimerAction
     data object StopAlarm : TimerAction
     data object ToggleTimer : TimerAction
+    data object UpdateAlarmTone : TimerAction
 }

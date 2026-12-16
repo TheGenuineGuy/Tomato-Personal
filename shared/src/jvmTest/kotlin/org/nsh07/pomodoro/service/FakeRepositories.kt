@@ -32,16 +32,31 @@ import org.nsh07.pomodoro.data.Topic
 import org.nsh07.pomodoro.data.TopicRepository
 import java.time.LocalDate
 
-/** In-memory [StatRepository] that records the totals written to it */
-class FakeStatRepository : StatRepository {
+/** In-memory [StatRepository] that records totals and emits reactive stat updates */
+class FakeStatRepository(vararg initialStats: Stat) : StatRepository {
+    private val statsFlow = MutableStateFlow(initialStats.toList())
+
     var focusTime = 0L
         private set
     var breakTime = 0L
         private set
 
-    override suspend fun insertStat(stat: Stat) {}
+    fun setStats(stats: List<Stat>) {
+        statsFlow.value = stats
+    }
 
-    override suspend fun replaceStat(stat: Stat) {}
+    override suspend fun insertStat(stat: Stat) {
+        statsFlow.update { current ->
+            if (current.any { it.date == stat.date && it.topicId == stat.topicId }) current
+            else current + stat
+        }
+    }
+
+    override suspend fun replaceStat(stat: Stat) {
+        statsFlow.update { current ->
+            current.filterNot { it.date == stat.date && it.topicId == stat.topicId } + stat
+        }
+    }
 
     override suspend fun addFocusTime(topicId: Long, focusTime: Long) {
         this.focusTime += focusTime
@@ -51,19 +66,70 @@ class FakeStatRepository : StatRepository {
         this.breakTime += breakTime
     }
 
-    override fun getTodayStat(): Flow<Stat?> = flowOf(null)
+    private fun groupedByDate(list: List<Stat>): List<Stat> =
+        list.groupBy { it.date }
+            .map { (date, rows) ->
+                Stat(
+                    date = date,
+                    topicId = Stat.MERGED_TOPIC_ID,
+                    focusTimeQ1 = rows.sumOf { it.focusTimeQ1 },
+                    focusTimeQ2 = rows.sumOf { it.focusTimeQ2 },
+                    focusTimeQ3 = rows.sumOf { it.focusTimeQ3 },
+                    focusTimeQ4 = rows.sumOf { it.focusTimeQ4 },
+                    breakTime = rows.sumOf { it.breakTime }
+                )
+            }
 
-    override fun getLastNDaysStats(n: Int): Flow<List<Stat>> = flowOf(emptyList())
+    override fun getTodayStat(): Flow<Stat?> {
+        val today = LocalDate.now()
+        return statsFlow.map { list -> groupedByDate(list).find { it.date == today } }
+    }
 
-    override fun getLastNDaysAverageFocusTimes(n: Int): Flow<StatTime?> = flowOf(null)
+    override fun getLastNDaysStats(n: Int): Flow<List<Stat>> {
+        val today = LocalDate.now()
+        val startDate = today.minusDays(n.toLong() - 1L)
+        return statsFlow.map { list ->
+            groupedByDate(list)
+                .filter { !it.date.isBefore(startDate) && !it.date.isAfter(today) }
+                .sortedByDescending { it.date }
+        }
+    }
 
-    override fun getAllStatsGroupedByDate(): Flow<List<Stat>> = flowOf(emptyList())
+    override fun getLastNDaysAverageFocusTimes(n: Int): Flow<StatTime?> {
+        val startDate = LocalDate.now().minusDays(n.toLong() - 1L)
+        return statsFlow.map { list ->
+            val rows = list.filter { !it.date.isBefore(startDate) }
+            if (rows.isEmpty()) null
+            else StatTime(
+                focusTimeQ1 = rows.sumOf { it.focusTimeQ1 } / n,
+                focusTimeQ2 = rows.sumOf { it.focusTimeQ2 } / n,
+                focusTimeQ3 = rows.sumOf { it.focusTimeQ3 } / n,
+                focusTimeQ4 = rows.sumOf { it.focusTimeQ4 } / n,
+                breakTime = rows.sumOf { it.breakTime } / n
+            )
+        }
+    }
 
-    override fun getAllTimeTotalFocusTime(): Flow<Long?> = flowOf(focusTime)
+    override fun getAllStatsGroupedByDate(): Flow<List<Stat>> =
+        statsFlow.map { list -> groupedByDate(list).sortedBy { it.date } }
 
-    override suspend fun getLastDate(): LocalDate? = null
+    override fun getAllTimeTotalFocusTime(): Flow<Long?> =
+        statsFlow.map { list ->
+            if (list.isEmpty()) {
+                if (focusTime > 0L) focusTime else null
+            } else {
+                list.sumOf { it.totalFocusTime() }
+            }
+        }
 
-    override suspend fun deleteAllStats() {}
+    override suspend fun getLastDate(): LocalDate? =
+        statsFlow.value.maxOfOrNull { it.date }
+
+    override suspend fun deleteAllStats() {
+        focusTime = 0L
+        breakTime = 0L
+        statsFlow.value = emptyList()
+    }
 }
 
 /** [PreferenceRepository] backed by a map, pre-filled to avoid platform-specific defaults */
@@ -123,18 +189,34 @@ class FakeTimerStateStore : TimerStateStore {
 /** In-memory [TopicRepository], whose contents may change while a test runs */
 class FakeTopicRepository(vararg topics: Topic) : TopicRepository {
     private val topics = MutableStateFlow(topics.associateBy { it.id })
+    private var nextId = (topics.maxOfOrNull { it.id } ?: 0L) + 1L
 
     /** The number of topics written with [updateTopic] */
     var updates = 0
         private set
 
-    override suspend fun insertTopic(topic: Topic): Long =
-        topic.id.also { id -> this.topics.update { it + (id to topic) } }
+    override suspend fun insertTopic(topic: Topic): Long = synchronized(this) {
+        val current = this.topics.value
+        val candidateId = if (topic.id == 0L) nextId else topic.id
+        val duplicateId = current.containsKey(candidateId)
+        val duplicateName = current.values.any { it.name.equals(topic.name, ignoreCase = true) }
+        if (duplicateId || duplicateName) return@synchronized -1L
 
-    override suspend fun updateTopic(topic: Topic): Boolean {
+        nextId = maxOf(nextId, candidateId + 1L)
+        this.topics.value = current + (candidateId to topic.copy(id = candidateId))
+        candidateId
+    }
+
+    override suspend fun updateTopic(topic: Topic): Boolean = synchronized(this) {
+        val current = topics.value
+        val duplicateName = current.values.any {
+            it.id != topic.id && it.name.equals(topic.name, ignoreCase = true)
+        }
+        if (duplicateName) return@synchronized false
+
         updates++
-        topics.update { it + (topic.id to topic) }
-        return true
+        topics.value = current + (topic.id to topic)
+        true
     }
 
     override suspend fun deleteTopic(topic: Topic) {

@@ -36,16 +36,25 @@ class AndroidTimerHelper(private val context: Context) : TimerHelper {
             is TimerAction.SkipTimer -> TimerService.Actions.SKIP
             TimerAction.StopAlarm -> TimerService.Actions.STOP_ALARM
             TimerAction.ToggleTimer -> TimerService.Actions.TOGGLE
+            TimerAction.UpdateAlarmTone -> TimerService.Actions.UPDATE_ALARM_TONE
             else -> {
                 Log.e("StartService", "Invalid action: $action")
                 return
             }
         }
 
+        if (serviceAction == TimerService.Actions.UPDATE_ALARM_TONE && !TimerService.isRunning) {
+            return
+        }
+
         try {
             Intent(context, TimerService::class.java).also {
                 it.action = serviceAction.toString()
-                context.startForegroundService(it)
+                if (serviceAction == TimerService.Actions.UPDATE_ALARM_TONE) {
+                    context.startService(it)
+                } else {
+                    context.startForegroundService(it)
+                }
             }
         } catch (e: Exception) {
             Log.e("StartService", "Cannot start service with action $action: ${e.message}")

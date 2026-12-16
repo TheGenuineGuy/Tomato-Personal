@@ -207,15 +207,17 @@ fun FocusBreakRatioVisualization(
         val shapes = shapes
         val focusPercentage = ((focusDuration / (focusDuration.toFloat() + breakDuration)) * 100)
         val breakPercentage = 100f - focusPercentage
+        val hasFocusBar = focusPercentage > 0f
+        val hasBreakBar = breakPercentage > 0f
 
-        val focusShape = remember(breakDuration) {
-            if (breakDuration > 0) shapes.large.copy(
+        val focusShape = remember(hasBreakBar) {
+            if (hasBreakBar) shapes.large.copy(
                 topEnd = shapes.extraSmall.topEnd,
                 bottomEnd = shapes.extraSmall.bottomEnd
             ) else shapes.large
         }
-        val breakShape = remember(focusDuration) {
-            if (focusDuration > 0) shapes.large.copy(
+        val breakShape = remember(hasFocusBar) {
+            if (hasFocusBar) shapes.large.copy(
                 topStart = shapes.extraSmall.topStart,
                 bottomStart = shapes.extraSmall.bottomStart
             ) else shapes.large

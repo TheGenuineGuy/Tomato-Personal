@@ -20,6 +20,7 @@ package org.nsh07.pomodoro.ui.statsScreen.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +61,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,15 +71,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
+import com.patrykandpatrick.vico.compose.cartesian.AutoScrollCondition
+import com.patrykandpatrick.vico.compose.cartesian.Scroll
 import com.patrykandpatrick.vico.compose.cartesian.VicoScrollState
 import com.patrykandpatrick.vico.compose.cartesian.VicoZoomState
+import com.patrykandpatrick.vico.compose.cartesian.Zoom
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoZoomState
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -96,6 +106,8 @@ import org.nsh07.pomodoro.ui.theme.LocalAppFonts
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.PANE_MAX_WIDTH
 import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.cardShape
 import org.nsh07.pomodoro.ui.topBarWindowInsets
+import org.nsh07.pomodoro.utils.OS
+import org.nsh07.pomodoro.utils.currentOS
 import org.nsh07.pomodoro.utils.millisecondsToHoursMinutes
 import org.nsh07.pomodoro.utils.millisecondsToMinutes
 import tomato.shared.generated.resources.Res
@@ -268,7 +280,13 @@ fun SharedTransitionScope.AllTimeScreen(
                                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                                 onClick = { onGranularityChange(option) },
                                 selected = granularity == option,
-                                label = { Text(label) }
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -321,9 +339,22 @@ fun SharedTransitionScope.AllTimeScreen(
                                     thickness = 24.dp,
                                     xValueFormatter = remember(monthlyXLabelKey) {
                                         CartesianValueFormatter { context, x, _ ->
-                                            context.model.extraStore[monthlyXLabelKey]
-                                                .getOrNull(x.toInt()) ?: ""
+                                            context.model.extraStore.getOrNull(monthlyXLabelKey)
+                                                ?.getOrNull(x.toInt()) ?: ""
                                         }
+                                    },
+                                    bottomAxisItemPlacer = remember(monthlyXLabelKey) {
+                                        HorizontalAxis.ItemPlacer.aligned(
+                                            spacing = { extraStore ->
+                                                val count = extraStore.getOrNull(monthlyXLabelKey)?.size ?: 0
+                                                when {
+                                                    count > 60 -> 6
+                                                    count > 24 -> 3
+                                                    count > 12 -> 2
+                                                    else -> 1
+                                                }
+                                            }
+                                        )
                                     },
                                     zoomState = zoomState,
                                     scrollState = scrollState,
@@ -346,29 +377,47 @@ fun SharedTransitionScope.AllTimeScreen(
                                     minutesFormat = minutesFormat,
                                     xValueFormatter = remember(yearlyXLabelKey) {
                                         CartesianValueFormatter { context, x, _ ->
-                                            context.model.extraStore[yearlyXLabelKey]
-                                                .getOrNull(x.toInt()) ?: ""
+                                            context.model.extraStore.getOrNull(yearlyXLabelKey)
+                                                ?.getOrNull(x.toInt()) ?: ""
                                         }
                                     },
+                                    zoomState = zoomState,
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
 
                             AllTimeGranularity.BY_YEAR -> {
-                                TimeLineChart(
-                                    modelProducer = yearDailyChartModelProducer,
-                                    hoursFormat = hoursFormat,
-                                    hoursMinutesFormat = hoursMinutesFormat,
-                                    minutesFormat = minutesFormat,
-                                    xValueFormatter = remember(yearDailyXLabelKey) {
-                                        CartesianValueFormatter { context, x, _ ->
-                                            context.model.extraStore[yearDailyXLabelKey]
-                                                .getOrNull(x.toInt()) ?: ""
-                                        }
-                                    },
-                                    goal = goal,
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                )
+                                key(selectedYear) {
+                                    val yearScrollState = rememberVicoScrollState(
+                                        scrollEnabled = true,
+                                        initialScroll = Scroll.Absolute.End,
+                                        autoScroll = Scroll.Absolute.End,
+                                        autoScrollCondition = AutoScrollCondition.OnModelGrowth,
+                                        autoScrollAnimationSpec = remember { spring(0.8f, 380f) }
+                                    )
+                                    val yearZoomState = rememberVicoZoomState(
+                                        zoomEnabled = currentOS == OS.ANDROID,
+                                        initialZoom = remember { Zoom.fixed() },
+                                        minZoom = remember { Zoom.min(Zoom.Content, Zoom.fixed()) },
+                                        maxZoom = remember { Zoom.max(Zoom.fixed(10f), Zoom.Content) }
+                                    )
+                                    TimeLineChart(
+                                        modelProducer = yearDailyChartModelProducer,
+                                        hoursFormat = hoursFormat,
+                                        hoursMinutesFormat = hoursMinutesFormat,
+                                        minutesFormat = minutesFormat,
+                                        xValueFormatter = remember(yearDailyXLabelKey) {
+                                            CartesianValueFormatter { context, x, _ ->
+                                                context.model.extraStore.getOrNull(yearDailyXLabelKey)
+                                                    ?.getOrNull(x.toInt()) ?: ""
+                                            }
+                                        },
+                                        goal = goal,
+                                        zoomState = yearZoomState,
+                                        scrollState = yearScrollState,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -494,11 +543,15 @@ fun SharedTransitionScope.AllTimeScreen(
                         }
 
                         item {
+                            val heatmapGridState = key(selectedYear) {
+                                rememberLazyGridState(Int.MAX_VALUE)
+                            }
                             HeatmapWithWeekLabels(
                                 data = selectedYearHeatmapData,
                                 averageRankList = rankList,
                                 minutesFormat = minutesFormat,
                                 hoursMinutesFormat = hoursMinutesFormat,
+                                state = heatmapGridState,
                                 maxValue = selectedYearMaxFocus,
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 modifier = Modifier.padding(start = 16.dp)

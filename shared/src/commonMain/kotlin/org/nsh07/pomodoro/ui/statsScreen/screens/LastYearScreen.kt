@@ -104,6 +104,7 @@ import tomato.shared.generated.resources.last_year
 import tomato.shared.generated.resources.less
 import tomato.shared.generated.resources.more
 import tomato.shared.generated.resources.more_info
+import tomato.shared.generated.resources.no_stats_yet
 import tomato.shared.generated.resources.show_chart
 import tomato.shared.generated.resources.stats
 
@@ -111,6 +112,7 @@ import tomato.shared.generated.resources.stats
 @Composable
 fun SharedTransitionScope.LastYearScreen(
     contentPadding: PaddingValues,
+    hasStats: Boolean,
     focusBreakdownValues: Pair<List<Long>, Long>,
     focusHeatmapData: List<Stat?>,
     heatmapMaxValue: Long,
@@ -237,30 +239,48 @@ fun SharedTransitionScope.LastYearScreen(
                     }
                 }
                 item {
-                    TimeLineChart(
-                        modelProducer = mainChartModelProducer,
-                        hoursFormat = hoursFormat,
-                        hoursMinutesFormat = hoursMinutesFormat,
-                        minutesFormat = minutesFormat,
-                        xValueFormatter = remember(xLabelKey) {
-                            CartesianValueFormatter { context, x, _ ->
-                                context.model.extraStore[xLabelKey][x.toInt()]
-                            }
-                        },
-                        goal = goal,
-                        zoomState = zoomState,
-                        scrollState = scrollState,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp)
-                            .sharedElement(
-                                sharedContentState = this@LastYearScreen
-                                    .rememberSharedContentState("last year chart"),
-                                animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                    if (!hasStats) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(224.dp)
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.no_stats_yet),
+                                style = typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant
                             )
-                    )
+                        }
+                    } else {
+                        TimeLineChart(
+                            modelProducer = mainChartModelProducer,
+                            hoursFormat = hoursFormat,
+                            hoursMinutesFormat = hoursMinutesFormat,
+                            minutesFormat = minutesFormat,
+                            xValueFormatter = remember(xLabelKey) {
+                                CartesianValueFormatter { context, x, _ ->
+                                    context.model.extraStore.getOrNull(xLabelKey)
+                                        ?.getOrNull(x.toInt()) ?: ""
+                                }
+                            },
+                            goal = goal,
+                            zoomState = zoomState,
+                            scrollState = scrollState,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .sharedElement(
+                                    sharedContentState = this@LastYearScreen
+                                        .rememberSharedContentState("last year chart"),
+                                    animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                                )
+                        )
+                    }
                 }
 
-                item { Spacer(Modifier.height(8.dp)) }
+                if (hasStats) {
+                    item { Spacer(Modifier.height(8.dp)) }
 
                 item {
                     Text(
@@ -424,6 +444,7 @@ fun SharedTransitionScope.LastYearScreen(
                             style = typography.labelMedium
                         )
                     }
+                }
                 }
             }
         }

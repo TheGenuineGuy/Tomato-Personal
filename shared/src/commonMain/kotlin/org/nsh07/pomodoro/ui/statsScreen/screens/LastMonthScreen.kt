@@ -96,6 +96,7 @@ import tomato.shared.generated.resources.focus_history_calendar_desc
 import tomato.shared.generated.resources.focus_per_day_avg
 import tomato.shared.generated.resources.last_month
 import tomato.shared.generated.resources.more_info
+import tomato.shared.generated.resources.no_stats_yet
 import tomato.shared.generated.resources.show_chart
 import tomato.shared.generated.resources.stats
 
@@ -103,6 +104,7 @@ import tomato.shared.generated.resources.stats
 @Composable
 fun SharedTransitionScope.LastMonthScreen(
     contentPadding: PaddingValues,
+    hasStats: Boolean,
     focusBreakdownValues: Pair<List<Long>, Long>,
     calendarData: List<Stat?>,
     mainChartModelProducer: CartesianChartModelProducer,
@@ -230,30 +232,47 @@ fun SharedTransitionScope.LastMonthScreen(
                     }
                 }
                 item {
-                    TimeColumnChart(
-                        modelProducer = mainChartModelProducer,
-                        hoursFormat = hoursFormat,
-                        hoursMinutesFormat = hoursMinutesFormat,
-                        minutesFormat = minutesFormat,
-                        thickness = 8.dp,
-                        xValueFormatter = remember(xLabelKey) {
-                            CartesianValueFormatter { context, x, _ ->
-                                context.model.extraStore[xLabelKey][x.toInt()]
-                            }
-                        },
-                        goal = goal,
-                        zoomState = zoomState,
-                        scrollState = scrollState,
-                        modifier = Modifier
-                            .sharedElement(
-                                sharedContentState = this@LastMonthScreen
-                                    .rememberSharedContentState("last month chart"),
-                                animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                    if (!hasStats) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(226.dp)
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.no_stats_yet),
+                                style = typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant
                             )
-                    )
+                        }
+                    } else {
+                        TimeColumnChart(
+                            modelProducer = mainChartModelProducer,
+                            hoursFormat = hoursFormat,
+                            hoursMinutesFormat = hoursMinutesFormat,
+                            minutesFormat = minutesFormat,
+                            thickness = 8.dp,
+                            xValueFormatter = remember(xLabelKey) {
+                                CartesianValueFormatter { context, x, _ ->
+                                    context.model.extraStore.getOrNull(xLabelKey)
+                                        ?.getOrNull(x.toInt()) ?: ""
+                                }
+                            },
+                            goal = goal,
+                            zoomState = zoomState,
+                            scrollState = scrollState,
+                            modifier = Modifier
+                                .sharedElement(
+                                    sharedContentState = this@LastMonthScreen
+                                        .rememberSharedContentState("last month chart"),
+                                    animatedVisibilityScope = LocalNavAnimatedContentScope.current
+                                )
+                        )
+                    }
                 }
 
-                item { Spacer(Modifier.height(8.dp)) }
+                if (hasStats) {
+                    item { Spacer(Modifier.height(8.dp)) }
 
                 item {
                     Text(
@@ -363,6 +382,7 @@ fun SharedTransitionScope.LastMonthScreen(
                         minutesFormat = minutesFormat,
                         hoursMinutesFormat = hoursMinutesFormat
                     )
+                }
                 }
             }
         }

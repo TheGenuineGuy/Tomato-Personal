@@ -65,6 +65,8 @@ class DesktopTimerHelper(
 
             TimerAction.UndoReset -> timerManager.undoReset()
 
+            TimerAction.UpdateAlarmTone -> Unit
+
             else -> {
                 System.err.println("Invalid action: $action")
             }

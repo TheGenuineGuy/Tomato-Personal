@@ -81,6 +81,7 @@ fun TimeColumnChart(
     thickness: Dp = 40.dp,
     columnCollectionSpacing: Dp = 4.dp,
     xValueFormatter: CartesianValueFormatter = remember { CartesianValueFormatter.decimal() },
+    bottomAxisItemPlacer: HorizontalAxis.ItemPlacer = remember { HorizontalAxis.ItemPlacer.aligned() },
     yValueFormatter: CartesianValueFormatter = remember {
         CartesianValueFormatter { _, value, _ ->
             if (value >= 60 * 60 * 1000) {
@@ -170,6 +171,7 @@ fun TimeColumnChart(
                     label = rememberTextComponent(typography.bodySmall.copy(colorScheme.onSurface)),
                     tick = null,
                     guideline = null,
+                    itemPlacer = bottomAxisItemPlacer,
                     valueFormatter = xValueFormatter
                 ),
                 decorations = decorations,

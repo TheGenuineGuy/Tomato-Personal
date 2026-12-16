@@ -60,6 +60,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import com.patrykandpatrick.vico.compose.cartesian.VicoScrollState
 import com.patrykandpatrick.vico.compose.cartesian.VicoZoomState
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
@@ -89,6 +90,7 @@ import tomato.shared.generated.resources.last_month
 import tomato.shared.generated.resources.last_week
 import tomato.shared.generated.resources.last_year
 import tomato.shared.generated.resources.lifetime
+import tomato.shared.generated.resources.no_stats_yet
 import tomato.shared.generated.resources.query_stats
 import tomato.shared.generated.resources.stats
 import tomato.shared.generated.resources.today
@@ -108,6 +110,9 @@ fun SharedTransitionScope.StatsMainScreen(
     lastYearSummaryChartXLabelKey: ExtraStore.Key<List<String>>,
     allTimeSummaryChartModelProducer: CartesianChartModelProducer,
     allTimeSummaryChartXLabelKey: ExtraStore.Key<List<String>>,
+    hasLastWeekStats: Boolean,
+    hasLastMonthStats: Boolean,
+    hasLastYearStats: Boolean,
     hasAllTimeStats: Boolean,
     todayStat: Stat?,
     allTimeTotalFocus: Long?,
@@ -325,7 +330,14 @@ fun SharedTransitionScope.StatsMainScreen(
                         )
                     }
 
-                    if (chartsVisible)
+                    if (!chartsVisible) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(226.dp)
+                        ) { LoadingIndicator() }
+                    } else if (hasLastWeekStats) {
                         TimeColumnChart(
                             modelProducer = lastWeekSummaryChartModelProducer,
                             hoursFormat = hoursFormat,
@@ -333,7 +345,8 @@ fun SharedTransitionScope.StatsMainScreen(
                             minutesFormat = minutesFormat,
                             xValueFormatter = remember(lastWeekSummaryChartXLabelKey) {
                                 CartesianValueFormatter { context, x, _ ->
-                                    context.model.extraStore[lastWeekSummaryChartXLabelKey][x.toInt()]
+                                    context.model.extraStore.getOrNull(lastWeekSummaryChartXLabelKey)
+                                        ?.getOrNull(x.toInt()) ?: ""
                                 }
                             },
                             goal = goal,
@@ -348,12 +361,21 @@ fun SharedTransitionScope.StatsMainScreen(
                                     )
                             } else Modifier
                         )
-                    else Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(226.dp)
-                    ) { LoadingIndicator() }
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(226.dp)
+                                .padding(end = 20.dp)
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.no_stats_yet),
+                                style = typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -431,7 +453,14 @@ fun SharedTransitionScope.StatsMainScreen(
                         )
                     }
 
-                    if (chartsVisible)
+                    if (!chartsVisible) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(226.dp)
+                        ) { LoadingIndicator() }
+                    } else if (hasLastMonthStats) {
                         TimeColumnChart(
                             modelProducer = lastMonthSummaryChartModelProducer,
                             hoursFormat = hoursFormat,
@@ -440,7 +469,8 @@ fun SharedTransitionScope.StatsMainScreen(
                             thickness = 8.dp,
                             xValueFormatter = remember(lastMonthSummaryChartXLabelKey) {
                                 CartesianValueFormatter { context, x, _ ->
-                                    context.model.extraStore[lastMonthSummaryChartXLabelKey][x.toInt()]
+                                    context.model.extraStore.getOrNull(lastMonthSummaryChartXLabelKey)
+                                        ?.getOrNull(x.toInt()) ?: ""
                                 }
                             },
                             goal = goal,
@@ -455,12 +485,21 @@ fun SharedTransitionScope.StatsMainScreen(
                                     )
                             } else Modifier
                         )
-                    else Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(226.dp)
-                    ) { LoadingIndicator() }
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(226.dp)
+                                .padding(end = 20.dp)
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.no_stats_yet),
+                                style = typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -538,7 +577,14 @@ fun SharedTransitionScope.StatsMainScreen(
                         )
                     }
 
-                    if (chartsVisible)
+                    if (!chartsVisible) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(224.dp)
+                        ) { LoadingIndicator() }
+                    } else if (hasLastYearStats) {
                         TimeLineChart(
                             modelProducer = lastYearSummaryChartModelProducer,
                             hoursFormat = hoursFormat,
@@ -546,7 +592,8 @@ fun SharedTransitionScope.StatsMainScreen(
                             minutesFormat = minutesFormat,
                             xValueFormatter = remember(lastYearSummaryChartXLabelKey) {
                                 CartesianValueFormatter { context, x, _ ->
-                                    context.model.extraStore[lastYearSummaryChartXLabelKey][x.toInt()]
+                                    context.model.extraStore.getOrNull(lastYearSummaryChartXLabelKey)
+                                        ?.getOrNull(x.toInt()) ?: ""
                                 }
                             },
                             goal = goal,
@@ -561,12 +608,21 @@ fun SharedTransitionScope.StatsMainScreen(
                                     )
                             } else Modifier
                         )
-                    else Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(226.dp)
-                    ) { LoadingIndicator() }
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(224.dp)
+                                .padding(end = 20.dp)
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.no_stats_yet),
+                                style = typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -655,9 +711,22 @@ fun SharedTransitionScope.StatsMainScreen(
                             thickness = 24.dp,
                             xValueFormatter = remember(allTimeSummaryChartXLabelKey) {
                                 CartesianValueFormatter { context, x, _ ->
-                                    context.model.extraStore[allTimeSummaryChartXLabelKey]
-                                        .getOrNull(x.toInt()) ?: ""
+                                    context.model.extraStore.getOrNull(allTimeSummaryChartXLabelKey)
+                                        ?.getOrNull(x.toInt()) ?: ""
                                 }
+                            },
+                            bottomAxisItemPlacer = remember(allTimeSummaryChartXLabelKey) {
+                                HorizontalAxis.ItemPlacer.aligned(
+                                    spacing = { extraStore ->
+                                        val count = extraStore.getOrNull(allTimeSummaryChartXLabelKey)?.size ?: 0
+                                        when {
+                                            count > 60 -> 6
+                                            count > 24 -> 3
+                                            count > 12 -> 2
+                                            else -> 1
+                                        }
+                                    }
+                                )
                             },
                             zoomState = zoomStates[3],
                             scrollState = scrollStates[3],

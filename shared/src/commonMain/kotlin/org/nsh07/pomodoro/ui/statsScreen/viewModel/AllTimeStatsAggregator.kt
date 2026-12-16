@@ -37,14 +37,19 @@ data class AggregatedStatBucket(
 )
 
 object AllTimeStatsAggregator {
-    private val monthFormatter = DateTimeFormatter.ofPattern("MMM ''yy", Locale.getDefault())
+    private fun monthFormatterFor(locale: Locale): DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM ''yy", locale)
 
     /**
      * Aggregates daily [stats] (sorted ascending by date) into chronological monthly buckets,
      * filling any gap months with 0 so the time axis stays continuous across years.
      */
-    fun aggregateMonthly(stats: List<Stat>): List<AggregatedStatBucket> {
+    fun aggregateMonthly(
+        stats: List<Stat>,
+        locale: Locale = Locale.getDefault()
+    ): List<AggregatedStatBucket> {
         if (stats.isEmpty()) return emptyList()
+        val monthFormatter = monthFormatterFor(locale)
         val totalsByMonth = stats.groupBy { YearMonth.from(it.date) }
             .mapValues { (_, list) -> list.sumOf { it.totalFocusTime() } }
 
@@ -104,8 +109,8 @@ object AllTimeStatsAggregator {
             yearStats.minOf { it.date }
         }
         val yearEnd = LocalDate.of(year, 12, 31)
-        val end = if (today.isBefore(yearEnd)) today else yearEnd
-        if (end.isBefore(start)) return yearStats.sortedBy { it.date }
+        val maxYearDate = yearStats.maxOf { it.date }
+        val end = minOf(yearEnd, maxOf(today, maxYearDate))
 
         return buildList {
             var cursor = start

@@ -150,7 +150,7 @@ class TimerService : Service(), KoinComponent {
             Actions.SKIP.toString() -> skipScope.launch {
                 timerManager.awaitRestore()
                 timerManager.skipTimer(
-                    onStart = { showTimerNotification(0, paused = true, complete = false) },
+                    onStart = { showTimerNotification(0L, paused = true, complete = false) },
                     onCompletion = ::onIntervalAdvanced,
                     setDoNotDisturb = ::setDoNotDisturb
                 )
@@ -161,7 +161,7 @@ class TimerService : Service(), KoinComponent {
                 val expired = timerManager.expireIntervalIfDue(
                     onTimerExpired = {
                         startForegroundService()
-                        showTimerNotification(0, paused = true, complete = true)
+                        showTimerNotification(0L, paused = true, complete = true)
                     },
                     onSkipComplete = ::onIntervalAdvanced,
                     setDoNotDisturb = ::setDoNotDisturb
@@ -180,7 +180,10 @@ class TimerService : Service(), KoinComponent {
 
             Actions.STOP_ALARM.toString() -> stopAlarm()
 
-            Actions.UPDATE_ALARM_TONE.toString() -> updateAlarmTone()
+            Actions.UPDATE_ALARM_TONE.toString() -> {
+                updateAlarmTone()
+                if (!wasForeground) stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -195,7 +198,7 @@ class TimerService : Service(), KoinComponent {
         timerManager.startLoopIfRunning(
             scope = timerScope,
             onTick = ::onTimerTick,
-            onTimerExpired = { showTimerNotification(0, paused = true, complete = true) },
+            onTimerExpired = { showTimerNotification(0L, paused = true, complete = true) },
             onSkipComplete = ::onIntervalAdvanced,
             setDoNotDisturb = ::setDoNotDisturb
         )
@@ -209,7 +212,7 @@ class TimerService : Service(), KoinComponent {
         updateNotification: Boolean,
         updateWidget: Boolean
     ) {
-        if (updateNotification) showTimerNotification(remainingTime.toInt())
+        if (updateNotification) showTimerNotification(remainingTime)
         if (updateWidget) updateWidget()
     }
 
@@ -226,7 +229,7 @@ class TimerService : Service(), KoinComponent {
                 notificationBuilder.clearActions().addTimerActions(
                     this, getString(R.string.start)
                 )
-                showTimerNotification(remainingTime.toInt(), paused = true)
+                showTimerNotification(remainingTime, paused = true)
             },
             onStart = {
                 notificationBuilder.clearActions().addTimerActions(
@@ -234,7 +237,7 @@ class TimerService : Service(), KoinComponent {
                 )
             },
             onTick = ::onTimerTick,
-            onTimerExpired = { showTimerNotification(0, paused = true, complete = true) },
+            onTimerExpired = { showTimerNotification(0L, paused = true, complete = true) },
             onSkipComplete = ::onIntervalAdvanced,
             setDoNotDisturb = ::setDoNotDisturb,
             onStateChanged = ::updateQSTile
@@ -246,18 +249,20 @@ class TimerService : Service(), KoinComponent {
         "StringFormatInvalid"
     ) // We check for the permission when pressing the Play button in the UI
     fun showTimerNotification(
-        remainingTime: Int, paused: Boolean = false, complete: Boolean = false
+        remainingTime: Long, paused: Boolean = false, complete: Boolean = false
     ) {
         val settingsState = _settingsState.value
         val currentTopic = stateRepository.currentTopic.value
         val timerState = _timerState.value
+        val isInfiniteFocus = timerState.infiniteFocus && timerState.timerMode == TimerMode.FOCUS
+        val safeRemaining = remainingTime.coerceAtLeast(0L)
 
         if (complete) notificationBuilder.clearActions().addStopAlarmAction(this)
 
         val totalTime = when (timerState.timerMode) {
-            TimerMode.FOCUS -> currentTopic.focusTime.toInt()
-            TimerMode.SHORT_BREAK -> currentTopic.shortBreakTime.toInt()
-            else -> currentTopic.longBreakTime.toInt()
+            TimerMode.FOCUS -> currentTopic.focusTime
+            TimerMode.SHORT_BREAK -> currentTopic.shortBreakTime
+            else -> currentTopic.longBreakTime
         }
 
         val currentTimer = when (timerState.timerMode) {
@@ -272,8 +277,19 @@ class TimerService : Service(), KoinComponent {
             else -> getString(R.string.long_break)
         }
 
-        val remainingTimeString = if ((remainingTime.toFloat() / 60000f) < 1.0f) "< 1"
-        else (remainingTime.toFloat() / 60000f).toInt()
+        val remainingTimeString = if ((safeRemaining.toFloat() / 60000f) < 1.0f) "< 1"
+        else (safeRemaining.toFloat() / 60000f).toInt()
+
+        val progress = when {
+            isInfiniteFocus -> (Long.MAX_VALUE - safeRemaining).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            timerState.infiniteFocus -> (totalTime - safeRemaining).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && !settingsState.singleProgressBar ->
+                ((totalTime - safeRemaining) +
+                    ((timerManager.cycles + 1) / 2) * currentTopic.focusTime +
+                    (timerManager.cycles / 2) * currentTopic.shortBreakTime)
+                    .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            else -> (totalTime - safeRemaining).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        }
 
         notificationManager.notify(
             1,
@@ -281,7 +297,7 @@ class TimerService : Service(), KoinComponent {
                 .setContentTitle(
                     if (!complete) {
                         "$currentTimer  $middleDot  ${
-                            if (timerState.timerMode == TimerMode.FOCUS && timerState.infiniteFocus)
+                            if (isInfiniteFocus)
                                 getString(R.string.infinite)
                             else
                                 getString(R.string.min_remaining_notification, remainingTimeString)
@@ -296,19 +312,17 @@ class TimerService : Service(), KoinComponent {
                     )
                 )
                 .setStyle(
-                    notificationStyle
-                        .setProgress( // Set the current progress by filling the previous intervals and part of the current interval
-                            if (timerState.infiniteFocus) {
-                                if (timerState.timerMode == TimerMode.FOCUS) (Long.MAX_VALUE - remainingTime).toInt()
-                                else (totalTime - remainingTime)
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && !settingsState.singleProgressBar) {
-                                (totalTime - remainingTime) + ((timerManager.cycles + 1) / 2) * currentTopic.focusTime.toInt() + (timerManager.cycles / 2) * currentTopic.shortBreakTime.toInt()
-                            } else (totalTime - remainingTime)
-                        )
+                    // Set the current progress by filling the previous intervals and part of the current interval
+                    notificationStyle.setProgress(progress)
                 )
-                .setWhen(System.currentTimeMillis() + remainingTime) // Sets the Live Activity/Now Bar chip time
+                .setShowWhen(!isInfiniteFocus)
+                .apply {
+                    if (!isInfiniteFocus) {
+                        setWhen(System.currentTimeMillis() + safeRemaining) // Sets the Live Activity/Now Bar chip time
+                    }
+                }
                 .setShortCriticalText(
-                    if (timerState.timerMode == TimerMode.FOCUS && timerState.infiniteFocus)
+                    if (isInfiniteFocus)
                         millisecondsToStr(
                             (Long.MAX_VALUE - stateRepository.time.value).coerceAtLeast(0)
                         )
@@ -438,12 +452,16 @@ class TimerService : Service(), KoinComponent {
             this,
             getString(R.string.start_next)
         )
+        val timerState = _timerState.value
         showTimerNotification(
-            when (_timerState.value.timerMode) {
-                TimerMode.FOCUS -> currentTopic.focusTime.toInt()
-                TimerMode.SHORT_BREAK -> currentTopic.shortBreakTime.toInt()
-                else -> currentTopic.longBreakTime.toInt()
-            }, paused = true, complete = false
+            when (timerState.timerMode) {
+                TimerMode.FOCUS ->
+                    if (timerState.infiniteFocus) Long.MAX_VALUE else currentTopic.focusTime
+                TimerMode.SHORT_BREAK -> currentTopic.shortBreakTime
+                else -> currentTopic.longBreakTime
+            },
+            paused = true,
+            complete = false
         )
 
         // Off the main thread like every other action, since starting writes the session out

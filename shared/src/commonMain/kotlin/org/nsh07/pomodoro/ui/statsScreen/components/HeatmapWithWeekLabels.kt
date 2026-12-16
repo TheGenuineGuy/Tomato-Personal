@@ -79,8 +79,9 @@ val HEATMAP_CELL_GAP = 2.dp
  * day. See the rankList parameter of [HorizontalStackedBar] for more info. This is used to show a
  * [HorizontalStackedBar] in a tooltip when a cell is clicked
  * @param modifier Modifier to be applied to the heatmap
- * @param maxValue Maximum total focus duration of the items present in [data]. This value must
- * correspond to the total focus duration one of the elements in [data] for accurate representation.
+ * @param maxValue Maximum total focus duration of the items present in [data]. This value should
+ * correspond to the maximum total focus duration among the elements in [data] (or `<= 0` when all
+ * cells are empty).
  */
 @Composable
 fun HeatmapWithWeekLabels(
@@ -93,7 +94,7 @@ fun HeatmapWithWeekLabels(
     size: Dp = HEATMAP_CELL_SIZE,
     gap: Dp = HEATMAP_CELL_GAP,
     contentPadding: PaddingValues = PaddingValues(),
-    maxValue: Long = remember {
+    maxValue: Long = remember(data) {
         data.fastMaxBy { it?.totalFocusTime() ?: 0 }?.totalFocusTime() ?: 0
     }
 ) {
@@ -113,7 +114,7 @@ fun HeatmapWithWeekLabels(
         DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
     }
 
-    var activeTooltipIndex by remember { mutableIntStateOf(-1) }
+    var activeTooltipIndex by remember(data) { mutableIntStateOf(-1) }
 
     Row(modifier) {
         Column(
@@ -149,7 +150,7 @@ fun HeatmapWithWeekLabels(
                 if (it == null) {
                     Spacer(Modifier.size(size))
                 } else {
-                    val sum = remember { it.totalFocusTime() }
+                    val sum = it.totalFocusTime()
 
                     val shape = remember(data, index) {
                         val top = data.getOrNull(index - 1) != null && index % 7 != 0
@@ -171,8 +172,10 @@ fun HeatmapWithWeekLabels(
                         Modifier
                             .size(size)
                             .background(
-                                if (sum > 0)
-                                    colorScheme.primary.copy(0.4f + (0.6f * sum / maxValue))
+                                if (sum > 0L && maxValue > 0L)
+                                    colorScheme.primary.copy(
+                                        (0.4f + (0.6f * sum / maxValue)).coerceIn(0.4f, 1f)
+                                    )
                                 else colorScheme.surfaceVariant,
                                 if (!isTooltipVisible) shape else CircleShape
                             )

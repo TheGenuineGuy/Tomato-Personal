@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -59,6 +58,12 @@ import java.util.Locale
 
 /** A chart's scroll offset, as a fraction of its maximum, and its zoom factor. */
 data class ChartViewport(val scrollFraction: Float = 1f, val zoom: Float = 0f)
+
+/** Atomic heatmap UI state pairing [data] with its corresponding [maxFocus] value. */
+data class HeatmapUiState(
+    val data: List<Stat?> = emptyList(),
+    val maxFocus: Long = 0L
+)
 
 class StatsViewModel(
     private val statRepository: StatRepository,
@@ -135,7 +140,8 @@ class StatsViewModel(
 
     private val _selectedAllTimeYear = MutableStateFlow<Int?>(null)
 
-    private val yearDayFormatter = DateTimeFormatter.ofPattern("d MMM")
+    private fun yearDayFormatter(): DateTimeFormatter =
+        DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 
     val todayStat = statRepository
         .getTodayStat()
@@ -153,14 +159,32 @@ class StatsViewModel(
             initialValue = null
         )
 
-    private val lastWeekStatsFlow = statRepository.getLastNDaysStats(7).filter { it.isNotEmpty() }
+    private val lastWeekStatsFlow = statRepository.getLastNDaysStats(7)
+        .map { fillContinuousDays(it, 7) }
+        .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
-    private val lastMonthStatsFlow = statRepository.getLastNDaysStats(31).filter { it.isNotEmpty() }
+    private val lastMonthStatsFlow = statRepository.getLastNDaysStats(31)
+        .map { fillContinuousDays(it, 31) }
+        .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
-    private val lastYearStatsFlow = statRepository.getLastNDaysStats(365).filter { it.isNotEmpty() }
+    private val lastYearStatsFlow = statRepository.getLastNDaysStats(365)
+        .map { fillContinuousDays(it, 365) }
+        .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
     private val allStatsFlow = statRepository.getAllStatsGroupedByDate()
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+
+    val hasLastWeekStats: StateFlow<Boolean> = lastWeekStatsFlow
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val hasLastMonthStats: StateFlow<Boolean> = lastMonthStatsFlow
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val hasLastYearStats: StateFlow<Boolean> = lastYearStatsFlow
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val hasAllTimeStats: StateFlow<Boolean> = allStatsFlow
         .map { it.isNotEmpty() }
@@ -193,11 +217,12 @@ class StatsViewModel(
     init {
         viewModelScope.launch(Dispatchers.Default) {
             lastWeekStatsFlow.collect { list ->
-                val reversed = list.reversed()
-                val keys = reversed.map {
-                    it.date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+                if (list.isEmpty()) return@collect
+                val locale = Locale.getDefault()
+                val keys = list.map {
+                    it.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
                 }
-                val values = reversed.map { it.totalFocusTime() }
+                val values = list.map { it.totalFocusTime() }
 
                 lastWeekChartProducer.runTransaction {
                     columnModel { series(values) }
@@ -208,9 +233,9 @@ class StatsViewModel(
 
         viewModelScope.launch(Dispatchers.Default) {
             lastMonthStatsFlow.collect { list ->
-                val reversed = list.reversed()
-                val keys = reversed.map { it.date.dayOfMonth.toString() }
-                val values = reversed.map { it.totalFocusTime() }
+                if (list.isEmpty()) return@collect
+                val keys = list.map { it.date.dayOfMonth.toString() }
+                val values = list.map { it.totalFocusTime() }
 
                 lastMonthChartProducer.runTransaction {
                     columnModel { series(values) }
@@ -221,9 +246,10 @@ class StatsViewModel(
 
         viewModelScope.launch(Dispatchers.Default) {
             lastYearStatsFlow.collect { list ->
-                val reversed = list.reversed()
-                val keys = reversed.map { it.date.format(yearDayFormatter) }
-                val values = reversed.map { it.totalFocusTime() }
+                if (list.isEmpty()) return@collect
+                val formatter = yearDayFormatter()
+                val keys = list.map { it.date.format(formatter) }
+                val values = list.map { it.totalFocusTime() }
 
                 lastYearChartProducer.runTransaction {
                     lineModel { series(values) }
@@ -233,7 +259,8 @@ class StatsViewModel(
         }
 
         viewModelScope.launch(Dispatchers.Default) {
-            allStatsFlow.filter { it.isNotEmpty() }.collect { list ->
+            allStatsFlow.collect { list ->
+                if (list.isEmpty()) return@collect
                 val monthly = AllTimeStatsAggregator.aggregateMonthly(list)
                 if (monthly.isNotEmpty()) {
                     allTimeMonthlyChartProducer.runTransaction {
@@ -256,8 +283,10 @@ class StatsViewModel(
             combine(allStatsFlow, activeAllTimeYear) { list, year ->
                 if (list.isEmpty() || year == null) emptyList()
                 else AllTimeStatsAggregator.continuousYearStats(list, year)
-            }.filter { it.isNotEmpty() }.collect { dailyStats ->
-                val keys = dailyStats.map { it.date.format(yearDayFormatter) }
+            }.collect { dailyStats ->
+                if (dailyStats.isEmpty()) return@collect
+                val formatter = yearDayFormatter()
+                val keys = dailyStats.map { it.date.format(formatter) }
                 val values = dailyStats.map { it.totalFocusTime() }
                 allTimeYearDailyChartProducer.runTransaction {
                     lineModel { series(values) }
@@ -267,26 +296,19 @@ class StatsViewModel(
         }
     }
 
-    val selectedYearFocusHeatmapData: StateFlow<List<Stat?>> =
+    val selectedYearHeatmapState: StateFlow<HeatmapUiState> =
         combine(allStatsFlow, activeAllTimeYear) { list, year ->
-            if (list.isEmpty() || year == null) emptyList()
-            else AllTimeStatsAggregator.buildHeatmapData(
-                AllTimeStatsAggregator.continuousYearStats(list, year)
-            )
+            if (list.isEmpty() || year == null) HeatmapUiState()
+            else {
+                val dailyStats = AllTimeStatsAggregator.continuousYearStats(list, year)
+                HeatmapUiState(
+                    data = AllTimeStatsAggregator.buildHeatmapData(dailyStats),
+                    maxFocus = dailyStats.fastMaxBy { it.totalFocusTime() }?.totalFocusTime() ?: 0L
+                )
+            }
         }
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val selectedYearMaxFocus: StateFlow<Long> =
-        combine(allStatsFlow, activeAllTimeYear) { list, year ->
-            if (year == null) Long.MAX_VALUE
-            else list.filter { it.date.year == year }
-                .fastMaxBy { it.totalFocusTime() }
-                ?.totalFocusTime()
-                ?: Long.MAX_VALUE
-        }
-            .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Long.MAX_VALUE)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HeatmapUiState())
 
     val allTimeFocusBreakdownValues: StateFlow<Pair<List<Long>, Long>> =
         combine(allStatsFlow, _allTimeGranularity, activeAllTimeYear) { list, granularity, year ->
@@ -309,25 +331,30 @@ class StatsViewModel(
                 initialValue = Pair(listOf(0L, 0L, 0L, 0L), 0L)
             )
 
-    val lastYearMaxFocus: StateFlow<Long> = lastYearStatsFlow
+    val lastYearHeatmapState: StateFlow<HeatmapUiState> = lastYearStatsFlow
         .map { list ->
-            list.fastMaxBy { it.totalFocusTime() }?.totalFocusTime() ?: Long.MAX_VALUE
+            if (list.isEmpty()) HeatmapUiState()
+            else HeatmapUiState(
+                data = AllTimeStatsAggregator.buildHeatmapData(list),
+                maxFocus = list.fastMaxBy { it.totalFocusTime() }?.totalFocusTime() ?: 0L
+            )
         }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = Long.MAX_VALUE
+            initialValue = HeatmapUiState()
         )
 
     val lastWeekFocusHistoryValues: StateFlow<List<Pair<String, List<Long>>>> =
         lastWeekStatsFlow
             .map { value ->
-                value.reversed().map {
+                val locale = Locale.getDefault()
+                value.map {
                     Pair(
                         it.date.dayOfWeek.getDisplayName(
                             TextStyle.NARROW,
-                            Locale.getDefault()
+                            locale
                         ),
                         listOf(it.focusTimeQ1, it.focusTimeQ2, it.focusTimeQ3, it.focusTimeQ4)
                     )
@@ -363,12 +390,12 @@ class StatsViewModel(
     val lastMonthCalendarData: StateFlow<List<Stat?>> =
         lastMonthStatsFlow
             .map { list ->
-                val reversedList = list.reversed()
-                buildList {
-                    repeat(reversedList.first().date.dayOfWeek.value - DayOfWeek.MONDAY.value) {
+                if (list.isEmpty()) emptyList()
+                else buildList {
+                    repeat(list.first().date.dayOfWeek.value - DayOfWeek.MONDAY.value) {
                         add(null)
                     }
-                    addAll(reversedList)
+                    addAll(list)
                 }
             }
             .flowOn(Dispatchers.Default)
@@ -398,29 +425,6 @@ class StatsViewModel(
                 initialValue = Pair(listOf(0L, 0L, 0L, 0L), 0L)
             )
 
-    val lastYearFocusHeatmapData: StateFlow<List<Stat?>> =
-        lastYearStatsFlow
-            .map { list ->
-                val reversedList = list.reversed()
-                buildList {
-                    repeat(reversedList.first().date.dayOfWeek.value - DayOfWeek.MONDAY.value) {
-                        add(null)
-                    }
-                    reversedList.indices.forEach {
-                        if (it > 0 && reversedList[it].date.month != reversedList[it - 1].date.month) {
-                            repeat(7) { add(null) }
-                        }
-                        add(reversedList[it])
-                    }
-                }
-            }
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                initialValue = emptyList()
-            )
-
     val lastYearFocusBreakdownValues: StateFlow<Pair<List<Long>, Long>> =
         statRepository.getLastNDaysAverageFocusTimes(365)
             .map {
@@ -440,6 +444,23 @@ class StatsViewModel(
                 started = SharingStarted.WhileSubscribed(5000),
                 initialValue = Pair(listOf(0L, 0L, 0L, 0L), 0L)
             )
+
+    private fun fillContinuousDays(
+        stats: List<Stat>,
+        days: Int,
+        today: LocalDate = LocalDate.now()
+    ): List<Stat> {
+        if (stats.isEmpty() || days <= 0) return emptyList()
+        val byDate = stats.associateBy { it.date }
+        val start = today.minusDays(days.toLong() - 1L)
+        return buildList(days) {
+            var cursor = start
+            while (!cursor.isAfter(today)) {
+                add(byDate[cursor] ?: Stat(cursor, Stat.MERGED_TOPIC_ID, 0, 0, 0, 0, 0))
+                cursor = cursor.plusDays(1)
+            }
+        }
+    }
 
     fun generateSampleData() {
         if (appInfo.debug) {

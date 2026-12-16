@@ -130,6 +130,9 @@ fun StatsScreenRoot(
                         val todayStat by viewModel.todayStat.collectAsStateWithLifecycle(null)
                         val allTimeTotalFocus by
                         viewModel.allTimeTotalFocus.collectAsStateWithLifecycle(null)
+                        val hasLastWeekStats by viewModel.hasLastWeekStats.collectAsStateWithLifecycle()
+                        val hasLastMonthStats by viewModel.hasLastMonthStats.collectAsStateWithLifecycle()
+                        val hasLastYearStats by viewModel.hasLastYearStats.collectAsStateWithLifecycle()
                         val hasAllTimeStats by viewModel.hasAllTimeStats.collectAsStateWithLifecycle()
 
                         val lastWeekFocusBreakdownValues by viewModel.lastWeekFocusBreakdownValues.collectAsStateWithLifecycle()
@@ -148,6 +151,9 @@ fun StatsScreenRoot(
                             lastYearSummaryChartXLabelKey = viewModel.lastYearXLabelKey,
                             allTimeSummaryChartModelProducer = viewModel.allTimeMonthlyChartProducer,
                             allTimeSummaryChartXLabelKey = viewModel.allTimeMonthlyXLabelKey,
+                            hasLastWeekStats = hasLastWeekStats,
+                            hasLastMonthStats = hasLastMonthStats,
+                            hasLastYearStats = hasLastYearStats,
                             hasAllTimeStats = hasAllTimeStats,
                             todayStat = todayStat,
                             allTimeTotalFocus = allTimeTotalFocus,
@@ -172,12 +178,14 @@ fun StatsScreenRoot(
                     entry<Screen.Stats.LastWeek>(
                         metadata = detailPane()
                     ) {
+                        val hasLastWeekStats by viewModel.hasLastWeekStats.collectAsStateWithLifecycle()
                         val lastWeekFocusHistoryValues by viewModel.lastWeekFocusHistoryValues.collectAsStateWithLifecycle()
                         val lastWeekFocusBreakdownValues by viewModel.lastWeekFocusBreakdownValues.collectAsStateWithLifecycle()
 
                         LastWeekScreen(
                             goal = focusGoal,
                             contentPadding = contentPadding,
+                            hasStats = hasLastWeekStats,
                             focusBreakdownValues = lastWeekFocusBreakdownValues,
                             focusHistoryValues = lastWeekFocusHistoryValues,
                             mainChartModelProducer = viewModel.lastWeekChartProducer,
@@ -198,12 +206,14 @@ fun StatsScreenRoot(
                     entry<Screen.Stats.LastMonth>(
                         metadata = detailPane()
                     ) {
+                        val hasLastMonthStats by viewModel.hasLastMonthStats.collectAsStateWithLifecycle()
                         val lastMonthCalendarData by viewModel.lastMonthCalendarData.collectAsStateWithLifecycle()
                         val lastMonthFocusBreakdownValues by viewModel.lastMonthFocusBreakdownValues.collectAsStateWithLifecycle()
 
                         LastMonthScreen(
                             goal = focusGoal,
                             contentPadding = contentPadding,
+                            hasStats = hasLastMonthStats,
                             focusBreakdownValues = lastMonthFocusBreakdownValues,
                             calendarData = lastMonthCalendarData,
                             mainChartModelProducer = viewModel.lastMonthChartProducer,
@@ -224,16 +234,17 @@ fun StatsScreenRoot(
                     entry<Screen.Stats.LastYear>(
                         metadata = detailPane()
                     ) {
-                        val lastYearFocusHeatmapData by viewModel.lastYearFocusHeatmapData.collectAsStateWithLifecycle()
+                        val hasLastYearStats by viewModel.hasLastYearStats.collectAsStateWithLifecycle()
+                        val lastYearHeatmapState by viewModel.lastYearHeatmapState.collectAsStateWithLifecycle()
                         val lastYearFocusBreakdownValues by viewModel.lastYearFocusBreakdownValues.collectAsStateWithLifecycle()
-                        val lastYearMaxFocus by viewModel.lastYearMaxFocus.collectAsStateWithLifecycle()
 
                         LastYearScreen(
                             goal = focusGoal,
                             contentPadding = contentPadding,
+                            hasStats = hasLastYearStats,
                             focusBreakdownValues = lastYearFocusBreakdownValues,
-                            focusHeatmapData = lastYearFocusHeatmapData,
-                            heatmapMaxValue = lastYearMaxFocus,
+                            focusHeatmapData = lastYearHeatmapState.data,
+                            heatmapMaxValue = lastYearHeatmapState.maxFocus,
                             mainChartModelProducer = viewModel.lastYearChartProducer,
                             xLabelKey = viewModel.lastYearXLabelKey,
                             onBack = backStack::onBack,
@@ -258,8 +269,7 @@ fun StatsScreenRoot(
                         val availableYears by viewModel.allTimeAvailableYears.collectAsStateWithLifecycle()
                         val selectedYear by viewModel.activeAllTimeYear.collectAsStateWithLifecycle()
                         val breakdownValues by viewModel.allTimeFocusBreakdownValues.collectAsStateWithLifecycle()
-                        val yearHeatmapData by viewModel.selectedYearFocusHeatmapData.collectAsStateWithLifecycle()
-                        val yearMaxFocus by viewModel.selectedYearMaxFocus.collectAsStateWithLifecycle()
+                        val yearHeatmapState by viewModel.selectedYearHeatmapState.collectAsStateWithLifecycle()
 
                         AllTimeScreen(
                             contentPadding = contentPadding,
@@ -271,8 +281,8 @@ fun StatsScreenRoot(
                             selectedYear = selectedYear,
                             onSelectYear = viewModel::selectAllTimeYear,
                             focusBreakdownValues = breakdownValues,
-                            selectedYearHeatmapData = yearHeatmapData,
-                            selectedYearMaxFocus = yearMaxFocus,
+                            selectedYearHeatmapData = yearHeatmapState.data,
+                            selectedYearMaxFocus = yearHeatmapState.maxFocus,
                             monthlyChartModelProducer = viewModel.allTimeMonthlyChartProducer,
                             monthlyXLabelKey = viewModel.allTimeMonthlyXLabelKey,
                             yearlyChartModelProducer = viewModel.allTimeYearlyChartProducer,

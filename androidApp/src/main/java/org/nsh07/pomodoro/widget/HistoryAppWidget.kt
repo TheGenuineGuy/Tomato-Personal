@@ -85,10 +85,14 @@ class HistoryAppWidget : GlanceAppWidget(), KoinComponent {
 
         provideContent {
             val size = LocalSize.current
-            val history = history.takeLast(((size.width.value - 32) / 24).toInt())
+            val barCount = ((size.width.value - 32) / 24).toInt().coerceAtLeast(0)
+            val history = history.takeLast(barCount)
             key(size) {
                 GlanceTheme {
-                    Content(history, history.maxBy { it.totalFocusTime() }.totalFocusTime())
+                    Content(
+                        history = history,
+                        maxFocus = history.maxOfOrNull { it.totalFocusTime() } ?: 0L
+                    )
                 }
             }
         }
@@ -177,7 +181,9 @@ class HistoryAppWidget : GlanceAppWidget(), KoinComponent {
                                         GlanceModifier
                                             .width(20.dp)
                                             .height(
-                                                (84 * (it.totalFocusTime().toFloat() / maxFocus)).dp
+                                                if (maxFocus > 0L)
+                                                    (84 * (it.totalFocusTime().toFloat() / maxFocus)).dp
+                                                else 0.dp
                                             )
                                             .then(
                                                 if (roundedCornersSupported)
